@@ -81,19 +81,33 @@ class HoroscopeController extends Controller
 
         // Create unique session key based on request parameters
         $sessionKey = 'kundali_report_' . $request->kundali_id . '_' . ($request->lang ?? 'en');
+        $cachedReport = $session->has($sessionKey) ? $session->get($sessionKey) : null;
+        $firstPlanet = is_array($cachedReport['planetReport'] ?? null) ? reset($cachedReport['planetReport']) : null;
+        $hasValidPlanetKeys = isset($firstPlanet['response'][0]['verbal_location'])
+            && isset($cachedReport['antarDasha']['response']['antardasha_order']);
+        $hasAvakhadaAndKp = !empty($cachedReport['planet']['response']['avakhada'])
+            && !empty($cachedReport['kpPlanets']['response']);
 
-        // Check if data exists in session
-        if ($session->has($sessionKey)) {
-            $KundaliReport = $session->get($sessionKey);
+        if ($cachedReport && ($cachedReport['status'] ?? null) == 200 && $hasValidPlanetKeys && (!\App\Services\AstrologyApiService::isActive() || $hasAvakhadaAndKp)) {
+            $KundaliReport = $cachedReport;
         } else {
-            // Make API call if not in session
-            $KundaliReport = Http::withoutVerifying()->post(url('/') . '/api/kundali/getKundaliReport', [
-                'kundali_id' => $request->kundali_id,
-                'lang' => $request->lang
-            ])->json();
+            try {
+                $apiRequest = Request::create('/api/kundali/getKundaliReport', 'POST', [
+                    'kundali_id' => $request->kundali_id,
+                    'lang' => $request->lang ?? 'en',
+                ]);
+                $apiResponse = app(\App\Http\Controllers\API\User\KundaliMatchingController::class)->getKundaliReport($apiRequest);
+                $KundaliReport = json_decode((string) $apiResponse->getContent(), true);
+            } catch (\Throwable $e) {
+                \Log::warning('Astrologer KundaliReport internal call failed: ' . $e->getMessage());
+                $KundaliReport = null;
+            }
 
-            // Store in session for subsequent requests
-            $session->set($sessionKey, $KundaliReport);
+            if (!is_array($KundaliReport)) {
+                $KundaliReport = ['status' => 400, 'message' => 'No Kundali Found'];
+            } elseif (($KundaliReport['status'] ?? null) == 200) {
+                $session->set($sessionKey, $KundaliReport);
+            }
         }
 
         return view('frontend.astrologers.pages.kundali-report', compact('KundaliReport'));

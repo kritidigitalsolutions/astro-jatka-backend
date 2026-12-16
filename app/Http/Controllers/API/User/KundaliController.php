@@ -679,7 +679,8 @@ class KundaliController extends Controller
 
     private function resolveKundaliInput(Request $request)
     {
-        $kundali = Kundali::where('id', $request->id)->first();
+        $kundaliId = $request->id ?? $request->kundali_id;
+        $kundali = $kundaliId ? Kundali::where('id', $kundaliId)->first() : null;
 
         if ($request->userId) {
             $intakeForm = DB::table('intakeform')->where('userId', $request->userId)->latest()->first();
@@ -706,7 +707,7 @@ class KundaliController extends Controller
         if (!$kundali) {
             return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
         }
-        $lang = $request->language ?? 'en';
+        $lang = $request->language ?? ($request->lang ?? 'en');
         $sig = AstroCacheService::kundaliSignature($kundali) . '|' . $lang;
 
         $planetData = AstroCacheService::remember('kundali_basic', $sig, function () use ($kundali, $lang, $sig) {
@@ -731,12 +732,21 @@ class KundaliController extends Controller
                 'api_key' => $api_key->value,
                 'lang' => $lang,
             ])->json();
+        }, null, function ($data) {
+            if (!AstroCacheService::isHealthyResponse($data)) {
+                return false;
+            }
+            if (AstrologyApiService::isActive() && empty($data['response']['avakhada'])) {
+                return false;
+            }
+            return true;
         });
 
         return response()->json([
             'message' => 'Kundali Report Fetched Successfully',
             'recordList' => $kundali,
             'planetDetails' => $planetData,
+            'avakhada' => $planetData['response']['avakhada'] ?? [],
             'status' => 200,
         ], 200);
     }
@@ -748,9 +758,9 @@ class KundaliController extends Controller
         if (!$kundali) {
             return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
         }
-        $lang = $request->language ?? 'en';
+        $lang = $request->language ?? ($request->lang ?? 'en');
         $div = $request->div ?? 'D1';
-        $style = $request->style ?? 'north';
+        $style = strtolower(trim((string) ($request->style ?? 'north'))) === 'south' ? 'south' : 'north';
         $sig = AstroCacheService::kundaliSignature($kundali) . "|{$div}|{$style}|{$lang}";
 
         $chartBody = AstroCacheService::remember('kundali_chart', $sig, function () use ($kundali, $div, $style, $lang) {
@@ -758,7 +768,7 @@ class KundaliController extends Controller
                 return app(NavamshaService::class)->getChartSvg($kundali, $div, $style);
             }
             if (AstrologyApiService::isActive()) {
-                return app(AstrologyApiService::class)->getChartSvg($kundali, $div, $lang);
+                return app(AstrologyApiService::class)->getChartSvg($kundali, $div, $lang, $style);
             }
 
             $api_key = DB::table('systemflag')->where('name', 'vedicAstroAPI')->first();
@@ -783,6 +793,128 @@ class KundaliController extends Controller
         return response()->json([
             'message' => 'Kundali Report Fetched Successfully',
             'chartDetails' => $chartBody,
+            'style' => $style,
+            'status' => 200,
+        ], 200);
+    }
+
+    // Batch Divisional Charts by Style (north | south)
+    public function getChartsByStyle(Request $request)
+    {
+        $kundali = $this->resolveKundaliInput($request);
+        if (!$kundali) {
+            return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
+        }
+        $lang = $request->language ?? ($request->lang ?? 'en');
+        $style = strtolower(trim((string) ($request->style ?? 'south'))) === 'north' ? 'north' : 'south';
+        $divs = [
+            'D1', 'D2', 'D3', 'D4', 'D5', 'D7', 'D8', 'D9', 'D10',
+            'D12', 'D16', 'D20', 'D24', 'D27', 'D40', 'D45', 'D60', 'D30',
+            'chalit', 'sun', 'moon', 'kp_chalit'
+        ];
+        $sig = AstroCacheService::kundaliSignature($kundali) . "|{$style}|{$lang}";
+
+        $charts = AstroCacheService::remember("kundali_charts_{$style}", $sig, function () use ($kundali, $divs, $style, $lang) {
+            if ($style === 'north') {
+                $cachedReport = AstroCacheService::getIfValid('kundali_report', AstroCacheService::kundaliSignature($kundali) . '|' . $lang, null, fn ($d) => AstroCacheService::isHealthyKundaliReport($d));
+                if (!empty($cachedReport['charts'])) {
+                    return $cachedReport['charts'];
+                }
+            }
+            if (NavamshaService::isActive()) {
+                $out = [];
+                foreach ($divs as $div) {
+                    $out[$div] = app(NavamshaService::class)->getChartSvg($kundali, $div, $style);
+                }
+                return $out;
+            }
+            if (AstrologyApiService::isActive()) {
+                return app(AstrologyApiService::class)->getChartsByStyle($kundali, $divs, $lang, $style);
+            }
+
+            $api_key = DB::table('systemflag')->where('name', 'vedicAstroAPI')->first();
+            $chartsPool = Http::pool(function (\Illuminate\Http\Client\Pool $pool) use ($divs, $kundali, $api_key, $lang, $style) {
+                $requests = [];
+                foreach ($divs as $div) {
+                    $requests[] = $pool->as($div)->get('https://api.vedicastroapi.com/v3-json/horoscope/chart-image', [
+                        'name' => $kundali->name,
+                        'dob' => date('d/m/Y', strtotime($kundali->birthDate)),
+                        'tob' => Carbon::parse($kundali->birthTime)->format('H:i'),
+                        'lat' => $kundali->latitude,
+                        'lon' => $kundali->longitude,
+                        'tz' => $kundali->timezone,
+                        'div' => $div,
+                        'api_key' => $api_key->value,
+                        'lang' => $lang,
+                        'font_size' => 14,
+                        'font_style' => 'roboto',
+                        'style' => $style,
+                        'color' => '#F0D08D',
+                        'size' => '300',
+                        'stroke' => 2,
+                        'colorful_planets' => 1,
+                    ]);
+                }
+                return $requests;
+            });
+
+            $out = [];
+            foreach ($divs as $div) {
+                $resp = $chartsPool[$div] ?? null;
+                if ($resp instanceof \Illuminate\Http\Client\Response && $resp->successful() && preg_match('/<svg.*?<\/svg>/s', $resp->body(), $m)) {
+                    $out[$div] = $m[0];
+                } else {
+                    $out[$div] = "No SVG found for div {$div}";
+                }
+            }
+            return $out;
+        }, null, fn ($c) => is_array($c) && is_string($c['D1'] ?? null) && str_contains($c['D1'], '<svg'));
+
+        return response()->json([
+            'message' => 'Kundali Charts Fetched Successfully',
+            'style' => $style,
+            'charts' => $charts,
+            'status' => 200,
+        ], 200);
+    }
+
+    // KP Details (Planets, House Cusps, Significators)
+    public function getKpKundali(Request $request)
+    {
+        $kundali = $this->resolveKundaliInput($request);
+        if (!$kundali) {
+            return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
+        }
+        $lang = $request->language ?? ($request->lang ?? 'en');
+        $sig = AstroCacheService::kundaliSignature($kundali) . '|' . $lang;
+
+        $kpData = AstroCacheService::remember('kundali_kp', $sig, function () use ($kundali, $lang, $sig) {
+            $cachedReport = AstroCacheService::getIfValid('kundali_report', $sig, null, fn ($d) => AstroCacheService::isHealthyKundaliReport($d));
+            if (!empty($cachedReport['kpPlanets']['response'])) {
+                return [
+                    'kpPlanets' => $cachedReport['kpPlanets'],
+                    'kpHouseCusps' => $cachedReport['kpHouseCusps'] ?? ['status' => 404, 'response' => []],
+                    'kpHouseSignificator' => $cachedReport['kpHouseSignificator'] ?? ['status' => 404, 'response' => []],
+                    'kpPlanetSignificator' => $cachedReport['kpPlanetSignificator'] ?? ['status' => 404, 'response' => []],
+                ];
+            }
+            if (AstrologyApiService::isActive()) {
+                return app(AstrologyApiService::class)->getKpDetails($kundali, $lang);
+            }
+            return [
+                'kpPlanets' => ['status' => 404, 'response' => []],
+                'kpHouseCusps' => ['status' => 404, 'response' => []],
+                'kpHouseSignificator' => ['status' => 404, 'response' => []],
+                'kpPlanetSignificator' => ['status' => 404, 'response' => []],
+            ];
+        }, null, fn ($d) => is_array($d) && !empty($d['kpPlanets']['response']));
+
+        return response()->json([
+            'message' => 'KP Details Fetched Successfully',
+            'kpPlanets' => $kpData['kpPlanets'] ?? ['status' => 404, 'response' => []],
+            'kpHouseCusps' => $kpData['kpHouseCusps'] ?? ['status' => 404, 'response' => []],
+            'kpHouseSignificator' => $kpData['kpHouseSignificator'] ?? ['status' => 404, 'response' => []],
+            'kpPlanetSignificator' => $kpData['kpPlanetSignificator'] ?? ['status' => 404, 'response' => []],
             'status' => 200,
         ], 200);
     }
@@ -903,15 +1035,56 @@ class KundaliController extends Controller
         if (!$kundali) {
             return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
         }
-        $lang = $request->language ?? 'en';
-        $planet = (string) ($request->planet ?? '');
+        $lang = $request->language ?? ($request->lang ?? 'en');
+        $planet = trim((string) ($request->planet ?? ($request->planet_name ?? '')));
         $reportSig = AstroCacheService::kundaliSignature($kundali) . '|' . $lang;
+
+        if ($planet === '') {
+            $cachedReport = AstroCacheService::getIfValid('kundali_report', $reportSig, null, fn ($d) => AstroCacheService::isHealthyKundaliReport($d));
+            if (!empty($cachedReport['planetReport'])) {
+                return response()->json([
+                    'message' => 'Kundali Report Fetched Successfully',
+                    'planetReport' => $cachedReport['planetReport'],
+                    'status' => 200,
+                ], 200);
+            }
+            $allPlanets = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
+            $allReports = [];
+            foreach ($allPlanets as $pName) {
+                $pSig = AstroCacheService::kundaliSignature($kundali) . '|' . strtolower($pName) . '|' . $lang;
+                $allReports[$pName] = AstroCacheService::remember('kundali_planet', $pSig, function () use ($kundali, $pName, $lang) {
+                    if (NavamshaService::isActive()) {
+                        return app(NavamshaService::class)->getPlanetReport($kundali, $pName);
+                    }
+                    if (AstrologyApiService::isActive()) {
+                        return app(AstrologyApiService::class)->getPlanetReport($kundali, $pName, $lang);
+                    }
+                    $api_key = DB::table('systemflag')->where('name', 'vedicAstroAPI')->first();
+                    return Http::get('https://api.vedicastroapi.com/v3-json/horoscope/planet-report', [
+                        'dob' => date('d/m/Y', strtotime($kundali->birthDate)),
+                        'tob' => Carbon::parse($kundali->birthTime)->format('H:i'),
+                        'tz' => $kundali->timezone,
+                        'lat' => $kundali->latitude,
+                        'lon' => $kundali->longitude,
+                        'api_key' => $api_key->value,
+                        'lang' => $lang,
+                        'planet' => $pName,
+                    ])->json();
+                }, null, fn ($d) => AstroCacheService::isHealthyPlanetReport($d));
+            }
+            return response()->json([
+                'message' => 'Kundali Report Fetched Successfully',
+                'planetReport' => $allReports,
+                'status' => 200,
+            ], 200);
+        }
+
         $sig = AstroCacheService::kundaliSignature($kundali) . '|' . strtolower($planet) . '|' . $lang;
 
         $planetReportData = AstroCacheService::remember('kundali_planet', $sig, function () use ($kundali, $planet, $lang, $reportSig) {
             $cachedReport = AstroCacheService::getIfValid('kundali_report', $reportSig, null, fn ($d) => AstroCacheService::isHealthyKundaliReport($d));
             $planetKey = ucfirst(strtolower($planet));
-            if (!empty($cachedReport['planetReport'][$planetKey])) {
+            if (!empty($cachedReport['planetReport'][$planetKey]) && AstroCacheService::isHealthyPlanetReport($cachedReport['planetReport'][$planetKey])) {
                 return $cachedReport['planetReport'][$planetKey];
             }
             if (NavamshaService::isActive()) {
@@ -932,7 +1105,7 @@ class KundaliController extends Controller
                 'lang' => $lang,
                 'planet' => $planet,
             ])->json();
-        });
+        }, null, fn ($d) => AstroCacheService::isHealthyPlanetReport($d));
 
         return response()->json([
             'message' => 'Kundali Report Fetched Successfully',

@@ -482,6 +482,8 @@ Route::post('getAstrologerStory', [AstrologerStoryController::class, 'getAstrolo
 // Kundali Related Api
 Route::post('kundali/basic', [KundaliController::class, 'getBasicKundali'])->name('api.getBasicKundali');
 Route::post('kundali/chart', [KundaliController::class, 'getChartKundali'])->name('api.getChartKundali');
+Route::post('kundali/charts', [KundaliController::class, 'getChartsByStyle'])->name('api.getChartsByStyle');
+Route::post('kundali/kp', [KundaliController::class, 'getKpKundali'])->name('api.getKpKundali');
 Route::post('kundali/astakvarga', [KundaliController::class, 'getAstakvargaKundali'])->name('api.getAstakvargaKundali');
 Route::post('kundali/ascendant-report', [KundaliController::class, 'getAscendantKundali'])->name('api.getAscendantKundali');
 Route::post('kundali/planet-report', [KundaliController::class, 'getPlanetKundali'])->name('api.getPlanetKundali');

@@ -141,12 +141,50 @@ class AstroCacheService
             return false;
         }
 
+        $type = (int) (MstControl::query()->value('astro_api_call_type') ?? 3);
+        if ($type !== 4 && AstrologyApiService::isActive()) {
+            if (empty($data['planet']['response']['avakhada']) || empty($data['kpPlanets']['response'])) {
+                return false;
+            }
+            $sunFirst = $data['planetReport']['Sun']['response'][0] ?? [];
+            if (!is_int($sunFirst['planet_location'] ?? null) || !isset($sunFirst['planet_strength'])) {
+                return false;
+            }
+        }
+
         $d1 = $data['charts']['D1'] ?? '';
         if (!is_string($d1) || !str_contains($d1, '<svg')) {
             return false;
         }
 
         return self::isHealthyResponse($data);
+    }
+
+    /**
+     * Validate a cached single-planet report payload so transient fallback stubs aren't persisted.
+     */
+    public static function isHealthyPlanetReport(mixed $data): bool
+    {
+        if (!self::isHealthyResponse($data)) {
+            return false;
+        }
+        $first = $data['response'][0] ?? null;
+        if (!is_array($first) || empty($first['general_prediction'])) {
+            return false;
+        }
+        if (AstrologyApiService::isActive() && (!is_int($first['planet_location'] ?? null) || !isset($first['planet_strength']))) {
+            return false;
+        }
+        $planet = strtolower((string) ($first['planet_considered'] ?? ''));
+        $isNode = in_array($planet, ['rahu', 'ketu'], true);
+        if (!$isNode && strlen((string) $first['general_prediction']) < 120 && !str_contains((string) $first['general_prediction'], ' ')) {
+            return false;
+        }
+        if (!$isNode && preg_match('/^(Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn) is placed in /i', (string) $first['general_prediction'])) {
+            return false;
+        }
+
+        return true;
     }
 
     private static function passesValidation(mixed $data, ?callable $validator): bool

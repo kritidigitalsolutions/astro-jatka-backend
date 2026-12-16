@@ -276,8 +276,10 @@ class KundaliController extends Controller
         $firstPlanet = is_array($cachedReport['planetReport'] ?? null) ? reset($cachedReport['planetReport']) : null;
         $hasValidPlanetKeys = isset($firstPlanet['response'][0]['verbal_location'])
             && isset($cachedReport['antarDasha']['response']['antardasha_order']);
+        $hasAvakhadaAndKp = !empty($cachedReport['planet']['response']['avakhada'])
+            && !empty($cachedReport['kpPlanets']['response']);
 
-        if ($cachedReport && ($cachedReport['status'] ?? null) == 200 && $hasValidPlanetKeys) {
+        if ($cachedReport && ($cachedReport['status'] ?? null) == 200 && $hasValidPlanetKeys && (!\App\Services\AstrologyApiService::isActive() || $hasAvakhadaAndKp)) {
             $KundaliReport = $cachedReport;
         } else {
             // Invoke report controller directly in-process to avoid HTTP loopback failures on shared hosting

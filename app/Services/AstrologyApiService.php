@@ -124,11 +124,48 @@ class AstrologyApiService
         );
     }
 
-    public function getChartSvg($kundali, ?string $div = 'D1', string $lang = 'en'): string
+    public function getChartSvg($kundali, ?string $div = 'D1', string $lang = 'en', ?string $style = 'north'): string
     {
         $chartId = $this->mapChartId($div);
-        $res = $this->request("horo_chart_image/{$chartId}", $this->buildPayload($kundali), $lang);
+        $payload = $this->buildPayload($kundali);
+        $payload['chartType'] = strtolower(trim((string) $style)) === 'south' ? 'south' : 'north';
+        $res = $this->request("horo_chart_image/{$chartId}", $payload, $lang);
         return $this->extractSvg(($res instanceof Response && $res->successful()) ? $res->body() : '', (string) $div);
+    }
+
+    public function getChartsByStyle($kundali, array $divs, string $lang = 'en', string $style = 'north'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $payload['chartType'] = strtolower(trim($style)) === 'south' ? 'south' : 'north';
+        $specs = [];
+        foreach ($divs as $div) {
+            $chartId = $this->mapChartId($div);
+            $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
+        }
+        $pool = $this->runChunkedPool($specs, 12);
+        $charts = [];
+        foreach ($divs as $div) {
+            $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), (string) $div);
+        }
+        return $charts;
+    }
+
+    public function getKpDetails($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $pool = $this->runChunkedPool([
+            'kp_planets' => ['kp_planets', $payload, $lang],
+            'kp_cusps' => ['kp_house_cusps', $payload, $lang],
+            'kp_house_sig' => ['kp_house_significator', $payload, $lang],
+            'kp_planet_sig' => ['kp_planet_significator', $payload, $lang],
+        ], 6);
+
+        return $this->formatKpBundle(
+            $this->poolJson($pool, 'kp_planets'),
+            $this->poolJson($pool, 'kp_cusps'),
+            $this->poolJson($pool, 'kp_house_sig'),
+            $this->poolJson($pool, 'kp_planet_sig')
+        );
     }
 
     public function getAshtakvarga($kundali, string $lang = 'en'): array
@@ -171,11 +208,11 @@ class AstrologyApiService
     {
         $payload = $this->buildPayload($kundali);
         $pName = ucfirst(strtolower(trim($planet)));
-        $res = Http::pool(fn (Pool $pool) => [
-            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
-            $this->poolRequest($pool, 'house', $lang)->post(self::BASE_URL . "/general_house_report/{$pName}", $payload),
-            $this->poolRequest($pool, 'rashi', $lang)->post(self::BASE_URL . "/general_rashi_report/{$pName}", $payload),
-        ]);
+        $res = $this->runChunkedPool([
+            'planets' => ['planets/extended', $payload, $lang],
+            'house' => ["general_house_report/{$pName}", $payload, $lang],
+            'rashi' => ["general_rashi_report/{$pName}", $payload, $lang],
+        ], 6);
 
         $planets = $this->indexPlanetsByName($this->poolJson($res, 'planets'));
         return $this->formatPlanetReport(
@@ -257,6 +294,10 @@ class AstrologyApiService
             'nak' => ['general_nakshatra_report', $payload, $lang],
             'gem' => ['basic_gem_suggestion', $payload, $lang],
             'rudra' => ['rudraksha_suggestion', $payload, $lang],
+            'kp_planets' => ['kp_planets', $payload, $lang],
+            'kp_cusps' => ['kp_house_cusps', $payload, $lang],
+            'kp_house_sig' => ['kp_house_significator', $payload, $lang],
+            'kp_planet_sig' => ['kp_planet_significator', $payload, $lang],
         ];
 
         foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
@@ -334,6 +375,13 @@ class AstrologyApiService
             }
         }
 
+        $kpBundle = $this->formatKpBundle(
+            $this->poolJson($pool, 'kp_planets'),
+            $this->poolJson($pool, 'kp_cusps'),
+            $this->poolJson($pool, 'kp_house_sig'),
+            $this->poolJson($pool, 'kp_planet_sig')
+        );
+
         return [
             'message' => 'Kundali Report Fetched Successfully',
             'recordList' => $kundali,
@@ -342,6 +390,10 @@ class AstrologyApiService
             'binnashtakvarga' => $ashBundle['binnashtakvarga'],
             'planet' => $this->formatPlanetDetails($rawPlanets, $rawPanchang, $rawAstro),
             'charts' => $charts,
+            'kpPlanets' => $kpBundle['kpPlanets'],
+            'kpHouseCusps' => $kpBundle['kpHouseCusps'],
+            'kpHouseSignificator' => $kpBundle['kpHouseSignificator'],
+            'kpPlanetSignificator' => $kpBundle['kpPlanetSignificator'],
             'mahaDasha' => $dashaBundle['mahaDasha'],
             'mahaDashaPrediction' => $dashaBundle['mahaDashaPrediction'],
             'antarDasha' => $dashaBundle['antarDasha'],
@@ -527,8 +579,32 @@ class AstrologyApiService
         }
 
         $dayName = $pan['day'] ?? 'N/A';
-        $response['rasi'] = $astro['sign'] ?? ($this->indexPlanetsByName($planets)['Moon']['sign'] ?? 'N/A');
-        $response['nakshatra'] = $astro['Naksahtra'] ?? ($pan['nakshatra'] ?? 'N/A');
+        $moonData = $this->indexPlanetsByName($planets)['Moon'] ?? [];
+        $rasi = $astro['sign'] ?? ($moonData['sign'] ?? 'N/A');
+        $nakshatra = $astro['Naksahtra'] ?? ($pan['nakshatra'] ?? ($moonData['nakshatra'] ?? 'N/A'));
+        $response['rasi'] = $rasi;
+        $response['nakshatra'] = $nakshatra;
+        $response['avakhada'] = [
+            'varna' => $astro['Varna'] ?? '-',
+            'vashya' => $astro['Vashya'] ?? '-',
+            'yoni' => $astro['Yoni'] ?? '-',
+            'gan' => $astro['Gan'] ?? '-',
+            'nadi' => $astro['Nadi'] ?? '-',
+            'sign' => $rasi ?: '-',
+            'sign_lord' => $astro['SignLord'] ?? (self::SIGN_LORDS[$rasi] ?? '-'),
+            'nakshatra' => $nakshatra ?: '-',
+            'nakshatra_lord' => $astro['NaksahtraLord'] ?? ($moonData['nakshatraLord'] ?? '-'),
+            'charan' => $astro['Charan'] ?? ($moonData['nakshatra_pad'] ?? '-'),
+            'yog' => $astro['Yog'] ?? ($pan['yog'] ?? '-'),
+            'karan' => $astro['Karan'] ?? ($pan['karan'] ?? '-'),
+            'tithi' => $astro['Tithi'] ?? ($pan['tithi'] ?? '-'),
+            'yunja' => $astro['yunja'] ?? '-',
+            'tatva' => $astro['tatva'] ?? '-',
+            'name_alphabet' => $astro['name_alphabet'] ?? '-',
+            'paya' => $astro['paya'] ?? '-',
+            'ascendant' => $astro['ascendant'] ?? '-',
+            'ascendant_lord' => $astro['ascendant_lord'] ?? '-',
+        ];
         $response['panchang'] = [
             'tithi' => $pan['tithi'] ?? ($astro['Tithi'] ?? 'N/A'),
             'yoga' => $pan['yog'] ?? ($astro['Yog'] ?? 'N/A'),
@@ -839,25 +915,38 @@ class AstrologyApiService
             $afflictions[] = 'Retrograde';
         }
 
-        $houseText = !empty($house['house_report']) ? trim(strip_tags((string) $house['house_report'])) : "{$planet} in {$sign} (House " . ($p['house'] ?? 'N/A') . ').';
-        $rashiText = !empty($rashi['rashi_report']) ? trim(strip_tags((string) $rashi['rashi_report'])) : "{$planet} in {$sign}, ruled by {$lord}.";
+        $rawHouse = isset($house['house_report']) ? trim(strip_tags((string) $house['house_report'])) : '';
+        $isMissingHouse = $rawHouse === '' || strcasecmp($rawHouse, 'Not available') === 0;
+        $houseText = !$isMissingHouse
+            ? $rawHouse
+            : "{$planet} is placed in {$sign} (House " . ($p['house'] ?? 'N/A') . '), Nakshatra ' . ($p['nakshatra'] ?? 'N/A') . ' (Pada ' . ($p['nakshatra_pad'] ?? '-') . '), ruled by ' . ($p['nakshatraLord'] ?? $lord) . '.';
+
+        $rawRashi = isset($rashi['rashi_report']) ? trim(strip_tags((string) $rashi['rashi_report'])) : '';
+        $rashiText = $rawRashi !== ''
+            ? $rawRashi
+            : "{$planet} in {$sign}, sign lord {$lord} placed in " . ($lordData['sign'] ?? 'N/A') . ' (House ' . ($lordData['house'] ?? 'N/A') . ').';
+
+        $personalSummary = "{$planet} in House " . ($p['house'] ?? 'N/A') . " ({$sign}), Awastha: " . ($p['planet_awastha'] ?? 'Normal') . ', Nakshatra: ' . ($p['nakshatra'] ?? 'N/A') . ' (' . ($p['nakshatraLord'] ?? 'N/A') . ').';
 
         return [
             'status' => 200,
             'response' => [[
-                'planet_location' => $sign,
-                'planet_native_location' => $p['house'] ?? 'N/A',
+                'planet_considered' => $planet,
+                'planet_location' => (int) ($p['house'] ?? 0),
+                'planet_native_location' => (int) ($p['house'] ?? 0),
                 'planet_zodiac' => $sign,
                 'zodiac_lord' => $lord,
                 'zodiac_lord_location' => $lordData['sign'] ?? 'N/A',
-                'zodiac_lord_house_location' => $lordData['house'] ?? 'N/A',
+                'zodiac_lord_house_location' => (int) ($lordData['house'] ?? 0),
                 'general_prediction' => $houseText,
+                'zodiac_lord_strength' => $lordData['planet_awastha'] ?? 'Normal',
+                'planet_strength' => $p['planet_awastha'] ?? 'Normal',
                 'planet_definitions' => "{$planet} degree: " . round((float) ($p['normDegree'] ?? 0), 2) . '° | Nakshatra: ' . ($p['nakshatra'] ?? 'N/A'),
                 'gayatri_mantra' => '-',
                 'qualities_long' => 'Awastha: ' . ($p['planet_awastha'] ?? 'Normal') . ' | Nakshatra Lord: ' . ($p['nakshatraLord'] ?? 'N/A'),
                 'qualities_short' => $isRetro ? 'Retrograde' : 'Direct',
                 'affliction' => !empty($afflictions) ? implode(', ', $afflictions) : 'None',
-                'personalised_prediction' => '',
+                'personalised_prediction' => $personalSummary,
                 'verbal_location' => $sign . ' (House ' . ($p['house'] ?? 'N/A') . ')',
                 'planet_zodiac_prediction' => $rashiText,
                 'character_keywords_positive' => array_values(array_filter([
@@ -866,6 +955,28 @@ class AstrologyApiService
                 ])),
                 'character_keywords_negative' => $afflictions,
             ]],
+        ];
+    }
+
+    private function formatKpBundle(array $kpPlanets, array $kpCusps, array $kpHouseSig, array $kpPlanetSig): array
+    {
+        return [
+            'kpPlanets' => [
+                'status' => !empty($kpPlanets) ? 200 : 404,
+                'response' => array_values($kpPlanets),
+            ],
+            'kpHouseCusps' => [
+                'status' => !empty($kpCusps) ? 200 : 404,
+                'response' => array_values($kpCusps),
+            ],
+            'kpHouseSignificator' => [
+                'status' => !empty($kpHouseSig) ? 200 : 404,
+                'response' => array_values($kpHouseSig),
+            ],
+            'kpPlanetSignificator' => [
+                'status' => !empty($kpPlanetSig) ? 200 : 404,
+                'response' => array_values($kpPlanetSig),
+            ],
         ];
     }
 

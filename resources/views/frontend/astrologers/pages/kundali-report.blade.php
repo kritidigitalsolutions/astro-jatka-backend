@@ -72,7 +72,7 @@
 </style>
 @section('content')
 
-@if($KundaliReport['personal']['status']==400 || $KundaliReport['personal']['status']==402)
+@if(empty($KundaliReport) || !is_array($KundaliReport) || in_array((int) ($KundaliReport['status'] ?? ($KundaliReport['personal']['status'] ?? 400)), [400, 402, 500], true))
 <div class="container">
     <div class="row justify-content-center py-3 mt-5 mb-5">
         <h3 class=" mt-3">No Kundali Found</h3>
@@ -90,6 +90,9 @@
                     </li>
                     <li class="nav-item" role="presentation">
                         <a class="nav-link" data-toggle="tab" href="#planetaryposition">Planetary Position</a>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <a class="nav-link" data-toggle="tab" href="#kp">KP</a>
                     </li>
                     <li class="nav-item" role="presentation">
                         <a class="nav-link" data-toggle="tab" href="#predictions">Predictions</a>
@@ -115,6 +118,10 @@
 
                      <li class="nav-item" role="presentation">
                         <a class="nav-link" data-toggle="tab" href="#report">Report</a>
+                    </li>
+
+                     <li class="nav-item" role="presentation">
+                        <a class="nav-link" data-toggle="tab" href="#planetreport">Planet Report</a>
                     </li>
 
                 </ul>
@@ -312,6 +319,7 @@
                             </div>
                         </div>
 
+                        @include('frontend.partials.kundali.avakhada-table', ['KundaliReport' => $KundaliReport])
                     </div>
                 </div>
                 <div class="tab-pane fade shadow-pink rounded-10 font-14 p-4" id="planetaryposition" role="tabpanel"
@@ -364,46 +372,14 @@
 
                 </div>
 
+                <div class="tab-pane fade shadow-pink rounded-10 font-14 p-4" id="kp" role="tabpanel"
+                    aria-labelledby="kp-tab">
+                    @include('frontend.partials.kundali.kp-tab', ['KundaliReport' => $KundaliReport])
+                </div>
+
                 <div class="tab-pane fade shadow-pink rounded-10 font-14 p-4" id="shodashvarga" role="tabpanel"
                     aria-labelledby="contact-tab">
-                    <h2>Horoscope Chart</h2>
-                     <div class="row">
-
-                         @php
-                        $chartNames = [
-                            'D1' => 'Rasi',
-                            'D2' => 'Hora',
-                            'D3' => 'Drekkana',
-                            'D4' => 'Chaturthamsa',
-                            'D5' => 'Panchamamsa',
-                            'D6' => 'Shastamsa',
-                            'D7' => 'Saptamsa',
-                            'D8' => 'Astamsa',
-                            'D9' => 'Navamsa',
-                            'D10' => 'Dasamsa',
-                            'D11' => 'Rudramsa',
-                            'D12' => 'Dwadasamsa',
-                            'D16' => 'Shodasamsa',
-                            'D20' => 'Vimsamsa',
-                            'D24' => 'Siddhamsa',
-                            'D27' => 'Nakshatramsa',
-                            'D30' => 'Trimsamsa',
-                            'D40' => 'Khavedamsa',
-                            'D45' => 'Akshavedamsa',
-                            'D60' => 'Shastyamsa',
-                            'chalit' => 'Chalit',
-                            'sun' => 'Sun',
-                            'moon' => 'Moon',
-                            'kp_chalit'=>'Kp Chalit'
-                        ];
-                    @endphp
-                   @foreach($KundaliReport['charts'] as $key => $chart)
-                        <div class="col-md-4 mt-3">
-                            <p class="font-16 mb-1"> <strong>{{ $chartNames[$key] ?? $key }}</strong></p>
-                            {!! $chart !!}
-                        </div>
-                @endforeach
-                </div>
+                    @include('frontend.partials.kundali.horoscope-charts', ['KundaliReport' => $KundaliReport])
                 </div>
 
                 <div class="tab-pane fade shadow-pink rounded-10 font-14 p-4" id="ashtakvarga" role="tabpanel"
@@ -878,90 +854,18 @@
         </div>
     </div>
 
-    <div class="row mt-4">
-        <!-- Planet Report -->
-        <div class="col-12">
-            <h2 class="font-24">Planet Report</h2>
-            @foreach ($KundaliReport['planetReport'] as $planet => $data)
-                @if ($data['status'] === 200)
-                    @foreach ($data['response'] as $planetDetails)
-                        <div class="table-users table-theme shadow-pink mb-3">
-                            <table class="table table-bordered border-pink font-14 mb-0" cellpadding="0" cellspacing="0" border="0">
-                                <thead class="font-13">
-                                    <tr class="bg-pink color-red font-weight-normal">
-                                        <th class="cellhead">{{ $planet }} Report</th>
-                                        <th class="cellhead">Details</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr>
-                                        <td><strong>Planet Location</strong></td>
-                                        <td>{{ $planetDetails['planet_location'] }} ({{ $planetDetails['planet_native_location'] }}th house)</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Planet Zodiac</strong></td>
-                                        <td>{{ $planetDetails['planet_zodiac'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Zodiac Lord</strong></td>
-                                        <td>{{ $planetDetails['zodiac_lord'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Zodiac Lord Location</strong></td>
-                                        <td>{{ $planetDetails['zodiac_lord_location'] }} ({{ $planetDetails['zodiac_lord_house_location'] }}th house)</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>General Prediction</strong></td>
-                                        <td>{{ $planetDetails['general_prediction'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Planet Definitions</strong></td>
-                                        <td>{{ $planetDetails['planet_definitions'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Gayatri Mantra</strong></td>
-                                        <td>{{ $planetDetails['gayatri_mantra'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Qualities Long</strong></td>
-                                        <td>{{ $planetDetails['qualities_long'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Qualities Short</strong></td>
-                                        <td>{{ $planetDetails['qualities_short'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Affliction</strong></td>
-                                        <td>{{ $planetDetails['affliction'] }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Personalized Prediction</strong></td>
-                                         <td>{{ $planetDetails['personalised_prediction'] ?? '' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Verbal Location</strong></td>
-                                        <td>{{ $planetDetails['verbal_location'] ?? 'N/A' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Planet Zodiac Prediction</strong></td>
-                                        <td>{{ $planetDetails['planet_zodiac_prediction'] ?? 'N/A' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Character Keywords Positive</strong></td>
-                                        <td>{{ implode(', ', (array) ($planetDetails['character_keywords_positive'] ?? [])) }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td><strong>Character Keywords Negative</strong></td>
-                                        <td>{{ implode(', ', (array) ($planetDetails['character_keywords_negative'] ?? [])) }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    @endforeach
-                @endif
-            @endforeach
+    <div class="row mt-3">
+        <div class="col-12 text-right">
+            <button type="button" class="btn btn-sm btn-warning font-weight-semi-bold" onclick="document.querySelector('#kundaliTab a[href=\'#planetreport\']').click();">
+                View Planet Reports &rarr;
+            </button>
         </div>
     </div>
+</div>
+
+<div class="tab-pane fade shadow-pink rounded-10 font-14 p-4" id="planetreport" role="tabpanel"
+    aria-labelledby="planetreport-tab">
+    @include('frontend.partials.kundali.planet-report', ['KundaliReport' => $KundaliReport])
 </div>
 
 
