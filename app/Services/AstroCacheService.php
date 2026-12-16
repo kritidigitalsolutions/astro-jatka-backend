@@ -141,6 +141,10 @@ class AstroCacheService
             return false;
         }
 
+        if (array_sum($data['ashtakvarga']['response']['ashtakvarga_total'] ?? []) <= 0) {
+            return false;
+        }
+
         $type = (int) (MstControl::query()->value('astro_api_call_type') ?? 3);
         if ($type !== 4 && AstrologyApiService::isActive()) {
             if (empty($data['planet']['response']['avakhada']) || empty($data['kpPlanets']['response'])) {

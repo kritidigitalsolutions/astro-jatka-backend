@@ -1,7 +1,7 @@
 @extends('frontend.layout.master')
 @section('content')
 
-@if($KundaliMatching['recordList']['status']==400 || $KundaliMatching['recordList']['status']==402)
+@if(empty($KundaliMatching) || !is_array($KundaliMatching) || empty($kundalimale) || empty($kundalifemale) || in_array((int) ($KundaliMatching['recordList']['status'] ?? 400), [400, 402, 500], true))
 <div class="container">
     <div class="row justify-content-center py-3 mt-5 mb-5">
         <h3 class=" mt-3">No Kundali Match Found</h3>
@@ -546,7 +546,7 @@
                         </td>
                         <td>
 
-                            <span class="whitespace"> {{$KundaliMatching['recordList']['response']['rasiathi']['description']}}</span>
+                            <span class="whitespace"> {{$KundaliMatching['recordList']['response']['rajju']['description'] ?? '-'}}</span>
 
                         </td>
                     </tr>
@@ -560,10 +560,10 @@
                         <span>Vedha</span>
                     </td>
                     <td class="Area_of_List">
-                        {{$KundaliMatching['recordList']['response']['vedha']['boy_star']}}
+                        {{$KundaliMatching['recordList']['response']['vedha']['boy_star'] ?? '-'}}
                     </td>
                     <td class="Area_of_List">
-                        {{$KundaliMatching['recordList']['response']['vedha']['boy_star']}}
+                        {{$KundaliMatching['recordList']['response']['vedha']['girl_star'] ?? '-'}}
                     </td>
                     <td>
                         {{$KundaliMatching['recordList']['response']['vedha']['full_score']}}
@@ -588,34 +588,42 @@
     </div>
 </div>
 
+@php
+    $isDashakoot = isset($KundaliMatching['recordList']['response']['dina']);
+    $maxMatchScore = $isDashakoot ? 10 : 36;
+    $matchScore = $KundaliMatching['recordList']['response']['score'] ?? 0;
+    $matchBotResponse = $KundaliMatching['recordList']['response']['bot_response'] ?? '';
+    $boyManglik = $KundaliMatching['boyManaglikRpt']['response'] ?? [];
+    $girlManglik = $KundaliMatching['girlMangalikRpt']['response'] ?? [];
+@endphp
 <div class="row">
-    <div class="col-6 col-lg-3 text-center mb-3">
+    <div class="col-12 col-md-4 text-center mb-3">
         <div class="border border-pink shadow-pink-down rounded-10 p-3 h-100">
             <span>
-                <img src="{{asset('public/frontend/kundaliimages/mars.svg')}}" alt="">
+                <img src="{{asset('public/frontend/kundaliimages/boy.svg')}}" alt="Boy Manglik Report" width="52" height="52">
             </span>
             <p class="mb-0 mt-2">Boy Manglik Report</p>
-            <p class="color-red mb-0"><strong>{{$KundaliMatching['boyManaglikRpt']['response']['score']}} out of 100</strong></p>
+            <p class="color-red mb-0"><strong>{{ $boyManglik['score'] ?? 0 }} out of 100</strong></p>
 
         </div>
     </div>
-    <div class="col-6 col-lg-3 text-center mb-3">
+    <div class="col-12 col-md-4 text-center mb-3">
         <div class="border border-pink shadow-pink-down rounded-10 p-3 h-100">
             <span>
-                <img src="{{asset('public/frontend/kundaliimages/mars.svg')}}" alt="">
+                <img src="{{asset('public/frontend/homeimage/kundalimatch.svg')}}" alt="Kundali Match Points" width="52" height="52">
             </span>
             <p class="mb-0 mt-2">Kundali Match Points</p>
-            <p class="color-red mb-0"><strong>{{$KundaliMatching['recordList']['response']['score']}} out of 36</strong></p>
+            <p class="color-red mb-0"><strong>{{ $matchScore }} out of {{ $maxMatchScore }}</strong></p>
 
         </div>
     </div>
-    <div class="col-6 col-lg-3 text-center mb-3">
+    <div class="col-12 col-md-4 text-center mb-3">
         <div class="border border-pink shadow-pink-down rounded-10 p-3 h-100">
             <span>
-                <img src="{{asset('public/frontend/kundaliimages/mars.svg')}}" alt="">
+                <img src="{{asset('public/frontend/kundaliimages/girl.svg')}}" alt="Girl Manglik Report" width="52" height="52">
             </span>
             <p class="mb-0 mt-2">Girl Manglik Report</p>
-            <p class="color-red mb-0"><strong>{{$KundaliMatching['girlMangalikRpt']['response']['score']}} out of 100</strong></p>
+            <p class="color-red mb-0"><strong>{{ $girlManglik['score'] ?? 0 }} out of 100</strong></p>
 
         </div>
     </div>
@@ -625,13 +633,18 @@
 
 <div class="row">
     <div class="col-12 mt-3">
+        @if (!empty($matchBotResponse))
+            <div class="alert alert-info mb-3 match-conclusion-alert">
+                <strong>Match Conclusion:</strong> {{ $matchBotResponse }}
+            </div>
+        @endif
         <h2 class="font-16 font-weight-bold">Boy Manglik Report</h2>
         <div class="mangaldosh">
 
 
-            <p>Factors : {{ implode(', ', $KundaliMatching['boyManaglikRpt']['response']['factors']) }}</p>
-            <p>Aspects : {{ implode(', ', $KundaliMatching['boyManaglikRpt']['response']['aspects']) }}</p>
-            <p>Response : {{$KundaliMatching['boyManaglikRpt']['response']['bot_response']}}</p>
+            <p>Factors : {{ implode(', ', (array) ($boyManglik['factors'] ?? [])) ?: '-' }}</p>
+            <p>Aspects : {{ implode(', ', (array) ($boyManglik['aspects'] ?? [])) ?: '-' }}</p>
+            <p>Response : {{ $boyManglik['bot_response'] ?? '-' }}</p>
 
 
         </div>
@@ -640,9 +653,9 @@
         <div class="mangaldosh">
 
 
-            <p>Factors : {{ implode(', ', $KundaliMatching['girlMangalikRpt']['response']['factors']) }}</p>
-            <p>Aspects : {{ implode(', ', $KundaliMatching['girlMangalikRpt']['response']['aspects']) }}</p>
-            <p>Response : {{$KundaliMatching['girlMangalikRpt']['response']['bot_response']}}</p>
+            <p>Factors : {{ implode(', ', (array) ($girlManglik['factors'] ?? [])) ?: '-' }}</p>
+            <p>Aspects : {{ implode(', ', (array) ($girlManglik['aspects'] ?? [])) ?: '-' }}</p>
+            <p>Response : {{ $girlManglik['bot_response'] ?? '-' }}</p>
 
 
         </div>
@@ -657,4 +670,11 @@
 </div>
 </div>
 @endif
+<style>
+    body.home-dark-mode .match-conclusion-alert {
+        background-color: #1f1a14 !important;
+        border: 1px solid rgba(251, 191, 36, 0.35) !important;
+        color: #fde68a !important;
+    }
+</style>
 @endsection

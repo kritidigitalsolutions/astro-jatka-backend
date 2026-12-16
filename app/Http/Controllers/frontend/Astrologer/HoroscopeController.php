@@ -59,10 +59,23 @@ class HoroscopeController extends Controller
         if (!astroauthcheck())
             return redirect()->route('front.astrologerlogin');
 
-        $KundaliMatching = Http::withoutVerifying()->post(url('/') . '/api/KundaliMatching/report', [
-            'male_kundli_id' => $request->male_kundli_id,
-            'female_kundli_id' => $request->female_kundli_id,
-        ])->json();
+        try {
+            $apiRequest = Request::create('/api/KundaliMatching/report', 'POST', [
+                'male_kundli_id' => $request->male_kundli_id,
+                'female_kundli_id' => $request->female_kundli_id,
+                'lang' => $request->lang ?? 'en',
+            ]);
+            $apiResponse = app(\App\Http\Controllers\API\User\KundaliMatchingController::class)->getMatchReport($apiRequest);
+            $KundaliMatching = json_decode((string) $apiResponse->getContent(), true);
+        } catch (\Throwable $e) {
+            \Log::warning('Astrologer KundaliMatchReport internal call failed: ' . $e->getMessage());
+            $KundaliMatching = null;
+        }
+
+        if (!is_array($KundaliMatching)) {
+            $KundaliMatching = ['recordList' => ['status' => 400], 'status' => 400];
+        }
+
         $kundalimale = Kundali::where('id', $request->male_kundli_id)->first();
         $kundalifemale = Kundali::where('id', $request->female_kundli_id)->first();
 

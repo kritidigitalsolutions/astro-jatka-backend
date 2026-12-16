@@ -69,7 +69,7 @@ class KundaliController extends Controller
                         'name' => $kundali['name'],
                         'gender' => $kundali['gender'],
                         'birthDate' => date('Y-m-d', strtotime($kundali['birthDate'])),
-                        'birthTime' => $kundali['birthTime'] ?? '12:00',
+                        'birthTime' => !empty($kundali['birthTime']) ? $kundali['birthTime'] : '12:00',
                         'birthPlace' => $kundali['birthPlace'],
                         'createdBy' => $id,
                         'modifiedBy' => $id,
@@ -177,7 +177,7 @@ class KundaliController extends Controller
                                     'name' => $kundali['name'],
                                     'gender' => $kundali['gender'],
                                     'birthDate' => date('Y-m-d', strtotime($kundali['birthDate'])),
-                                    'birthTime' => $kundali['birthTime'],
+                                    'birthTime' => !empty($kundali['birthTime']) ? $kundali['birthTime'] : '12:00',
                                     'birthPlace' => $kundali['birthPlace'],
                                     'createdBy' => $id,
                                     'modifiedBy' => $id,
@@ -241,7 +241,7 @@ class KundaliController extends Controller
                                     'name' => $kundali['name'],
                                     'gender' => $kundali['gender'],
                                     'birthDate' => date('Y-m-d', strtotime($kundali['birthDate'])),
-                                    'birthTime' => $kundali['birthTime'],
+                                    'birthTime' => !empty($kundali['birthTime']) ? $kundali['birthTime'] : '12:00',
                                     'birthPlace' => $kundali['birthPlace'],
                                     'createdBy' => $id,
                                     'modifiedBy' => $id,
@@ -260,7 +260,7 @@ class KundaliController extends Controller
                                     'name' => $kundali['name'],
                                     'gender' => $kundali['gender'],
                                     'birthDate' => date('Y-m-d', strtotime($kundali['birthDate'])),
-                                    'birthTime' => $kundali['birthTime'],
+                                    'birthTime' => !empty($kundali['birthTime']) ? $kundali['birthTime'] : '12:00',
                                     'birthPlace' => $kundali['birthPlace'],
                                     'createdBy' => $id,
                                     'modifiedBy' => $id,
@@ -982,7 +982,9 @@ class KundaliController extends Controller
                 'binnashtakvarga' => $responses['binnashtakvarga']->json(),
                 'status' => 200,
             ];
-        }, null, fn ($d) => is_array($d) && (int) ($d['ashtakvarga']['status'] ?? 0) === 200);
+        }, null, fn ($d) => is_array($d)
+            && (int) ($d['ashtakvarga']['status'] ?? 0) === 200
+            && array_sum($d['ashtakvarga']['response']['ashtakvarga_total'] ?? []) > 0);
 
         return response()->json($responseData, 200);
     }
@@ -994,7 +996,7 @@ class KundaliController extends Controller
         if (!$kundali) {
             return response()->json(['message' => 'Kundali not found', 'status' => 404], 404);
         }
-        $lang = $request->language ?? 'en';
+        $lang = $request->language ?? ($request->lang ?? 'en');
         $sig = AstroCacheService::kundaliSignature($kundali) . '|' . $lang;
 
         $ascendantData = AstroCacheService::remember('kundali_ascendant', $sig, function () use ($kundali, $lang, $sig) {
@@ -1019,7 +1021,7 @@ class KundaliController extends Controller
                 'api_key' => $api_key->value,
                 'lang' => $lang,
             ])->json();
-        });
+        }, null, fn ($d) => AstroCacheService::isHealthyResponse($d) && ($d['response'][0]['ascendant'] ?? 'N/A') !== 'N/A');
 
         return response()->json([
             'message' => 'Kundali Report Fetched Successfully',

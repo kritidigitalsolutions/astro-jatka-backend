@@ -111,11 +111,11 @@ class AstrologyApiService
     public function getPlanetDetails($kundali, string $lang = 'en'): array
     {
         $payload = $this->buildPayload($kundali);
-        $res = Http::pool(fn (Pool $pool) => [
-            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
-            $this->poolRequest($pool, 'panchang', $lang)->post(self::BASE_URL . '/basic_panchang', $payload),
-            $this->poolRequest($pool, 'astro', $lang)->post(self::BASE_URL . '/astro_details', $payload),
-        ]);
+        $res = $this->runChunkedPool([
+            'planets' => ['planets/extended', $payload, $lang],
+            'panchang' => ['basic_panchang', $payload, $lang],
+            'astro' => ['astro_details', $payload, $lang],
+        ], 6);
 
         return $this->formatPlanetDetails(
             $this->poolJson($res, 'planets'),
@@ -171,10 +171,10 @@ class AstrologyApiService
     public function getAshtakvarga($kundali, string $lang = 'en'): array
     {
         $payload = $this->buildPayload($kundali);
-        $res = Http::pool(fn (Pool $pool) => [
-            $this->poolRequest($pool, 'sarv', $lang)->post(self::BASE_URL . '/sarvashtak', $payload),
-            $this->poolRequest($pool, 'sun', $lang)->post(self::BASE_URL . '/planet_ashtak/Sun', $payload),
-        ]);
+        $res = $this->runChunkedPool([
+            'sarv' => ['sarvashtak', $payload, $lang],
+            'sun' => ['planet_ashtak/Sun', $payload, $lang],
+        ], 6);
 
         return $this->formatAshtakvarga(
             $this->poolJson($res, 'sarv'),
@@ -185,14 +185,14 @@ class AstrologyApiService
     public function getAscendantReport($kundali, string $lang = 'en'): array
     {
         $payload = $this->buildPayload($kundali);
-        $res = Http::pool(fn (Pool $pool) => [
-            $this->poolRequest($pool, 'asc', $lang)->post(self::BASE_URL . '/general_ascendant_report', $payload),
-            $this->poolRequest($pool, 'nak', $lang)->post(self::BASE_URL . '/general_nakshatra_report', $payload),
-            $this->poolRequest($pool, 'astro', $lang)->post(self::BASE_URL . '/astro_details', $payload),
-            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
-            $this->poolRequest($pool, 'gem', $lang)->post(self::BASE_URL . '/basic_gem_suggestion', $payload),
-            $this->poolRequest($pool, 'rudra', $lang)->post(self::BASE_URL . '/rudraksha_suggestion', $payload),
-        ]);
+        $res = $this->runChunkedPool([
+            'asc' => ['general_ascendant_report', $payload, $lang],
+            'nak' => ['general_nakshatra_report', $payload, $lang],
+            'astro' => ['astro_details', $payload, $lang],
+            'planets' => ['planets/extended', $payload, $lang],
+            'gem' => ['basic_gem_suggestion', $payload, $lang],
+            'rudra' => ['rudraksha_suggestion', $payload, $lang],
+        ], 6);
 
         return $this->formatAscendantReport(
             $this->poolJson($res, 'asc'),
@@ -226,18 +226,16 @@ class AstrologyApiService
     public function getDasha($kundali, string $lang = 'en'): array
     {
         $payload = $this->buildPayload($kundali);
-        $poolRes = Http::pool(function (Pool $pool) use ($payload, $lang) {
-            $reqs = [
-                $this->poolRequest($pool, 'major_vdasha', $lang)->post(self::BASE_URL . '/major_vdasha', $payload),
-                $this->poolRequest($pool, 'yogini', $lang)->post(self::BASE_URL . '/sub_yogini_dasha', $payload),
-                $this->poolRequest($pool, 'char_main', $lang)->post(self::BASE_URL . '/major_chardasha', $payload),
-                $this->poolRequest($pool, 'char_curr', $lang)->post(self::BASE_URL . '/current_chardasha', $payload),
-            ];
-            foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
-                $reqs[] = $this->poolRequest($pool, "sub_{$mLord}", $lang)->post(self::BASE_URL . "/sub_vdasha/{$mLord}", $payload);
-            }
-            return $reqs;
-        });
+        $specs = [
+            'major_vdasha' => ['major_vdasha', $payload, $lang],
+            'yogini' => ['sub_yogini_dasha', $payload, $lang],
+            'char_main' => ['major_chardasha', $payload, $lang],
+            'char_curr' => ['current_chardasha', $payload, $lang],
+        ];
+        foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
+            $specs["sub_{$mLord}"] = ["sub_vdasha/{$mLord}", $payload, $lang];
+        }
+        $poolRes = $this->runChunkedPool($specs, 8);
 
         $subByLord = [];
         foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
@@ -256,11 +254,11 @@ class AstrologyApiService
     public function getDosha($kundali, string $lang = 'en'): array
     {
         $payload = $this->buildPayload($kundali);
-        $res = Http::pool(fn (Pool $pool) => [
-            $this->poolRequest($pool, 'manglik', $lang)->post(self::BASE_URL . '/manglik', $payload),
-            $this->poolRequest($pool, 'kalsarpa', $lang)->post(self::BASE_URL . '/kalsarpa_details', $payload),
-            $this->poolRequest($pool, 'pitra', $lang)->post(self::BASE_URL . '/pitra_dosha_report', $payload),
-        ]);
+        $res = $this->runChunkedPool([
+            'manglik' => ['manglik', $payload, $lang],
+            'kalsarpa' => ['kalsarpa_details', $payload, $lang],
+            'pitra' => ['pitra_dosha_report', $payload, $lang],
+        ], 6);
 
         return $this->formatDoshaBundle(
             $this->poolJson($res, 'manglik'),
@@ -652,7 +650,7 @@ class AstrologyApiService
 
         return [
             'ashtakvarga' => [
-                'status' => 200,
+                'status' => !empty($sarvPts) ? 200 : 502,
                 'response' => [
                     'ashtakvarga_order' => $planetCols,
                     'ashtakvarga_points' => $points,
@@ -660,7 +658,7 @@ class AstrologyApiService
                 ],
             ],
             'binnashtakvarga' => [
-                'status' => 200,
+                'status' => !empty($binnaPts) ? 200 : 502,
                 'response' => $binnaResp,
             ],
         ];
