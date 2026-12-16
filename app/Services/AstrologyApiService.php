@@ -1,0 +1,1078 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\MstControl;
+use Carbon\Carbon;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Adapter service for AstrologyAPI.com (https://json.astrologyapi.com/v1).
+ *
+ * Powers Kundali calculations & Horoscope generation when AstrologyApiKey is
+ * configured and Navamsha (call_type=4) is not overriding, while leaving
+ * Kundali Matching and Panchang on VedicAstroAPI.
+ */
+class AstrologyApiService
+{
+    private const BASE_URL = 'https://json.astrologyapi.com/v1';
+
+    private const SIGN_ORDER = [
+        'aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo',
+        'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces',
+    ];
+
+    private const SIGN_LORDS = [
+        'Aries' => 'Mars', 'Taurus' => 'Venus', 'Gemini' => 'Mercury',
+        'Cancer' => 'Moon', 'Leo' => 'Sun', 'Virgo' => 'Mercury',
+        'Libra' => 'Venus', 'Scorpio' => 'Mars', 'Sagittarius' => 'Jupiter',
+        'Capricorn' => 'Saturn', 'Aquarius' => 'Saturn', 'Pisces' => 'Jupiter',
+    ];
+
+    private const PLANET_SHORT_NAMES = [
+        'Ascendant' => 'As', 'Sun' => 'Su', 'Moon' => 'Mo', 'Mars' => 'Ma',
+        'Mercury' => 'Me', 'Jupiter' => 'Ju', 'Venus' => 'Ve', 'Saturn' => 'Sa',
+        'Rahu' => 'Ra', 'Ketu' => 'Ke',
+    ];
+
+    private const VIMSHOTTARI_WEIGHTS = [
+        'Sun' => 6, 'Moon' => 10, 'Mars' => 7, 'Rahu' => 18, 'Jupiter' => 16,
+        'Saturn' => 19, 'Mercury' => 17, 'Ketu' => 7, 'Venus' => 20,
+    ];
+
+    private const VIMSHOTTARI_SEQUENCE = [
+        'Sun', 'Moon', 'Mars', 'Rahu', 'Jupiter', 'Saturn', 'Mercury', 'Ketu', 'Venus',
+    ];
+
+    private const DAY_LORDS = [
+        'Sunday' => 'Sun', 'Monday' => 'Moon', 'Tuesday' => 'Mars',
+        'Wednesday' => 'Mercury', 'Thursday' => 'Jupiter', 'Friday' => 'Venus', 'Saturday' => 'Saturn',
+    ];
+
+    private ?string $apiKey;
+    private ?string $userId;
+
+    public function __construct()
+    {
+        $this->apiKey = trim((string) DB::table('systemflag')->where('name', 'AstrologyApiKey')->value('value'));
+        $this->userId = trim((string) DB::table('systemflag')->where('name', 'AstrologyApiUserId')->value('value'));
+    }
+
+    /**
+     * Active whenever AstrologyApiKey is set and Navamsha (type 4) is not active.
+     */
+    public static function isActive(): bool
+    {
+        if (NavamshaService::isActive()) {
+            return false;
+        }
+        $key = trim((string) DB::table('systemflag')->where('name', 'AstrologyApiKey')->value('value'));
+        return $key !== '' && $key !== 'Enter your key';
+    }
+
+    public function buildPayload($kundali): array
+    {
+        $d = Carbon::parse(str_replace('/', '-', (string) ($kundali->birthDate ?? 'now')));
+        $t = !empty($kundali->birthTime) ? Carbon::parse((string) $kundali->birthTime) : Carbon::createFromTime(12, 0, 0);
+
+        return [
+            'day' => (int) $d->format('j'),
+            'month' => (int) $d->format('n'),
+            'year' => (int) $d->format('Y'),
+            'hour' => (int) $t->format('G'),
+            'min' => (int) $t->format('i'),
+            'lat' => (float) ($kundali->latitude ?: 28.6139),
+            'lon' => (float) ($kundali->longitude ?: 77.2090),
+            'tzone' => is_numeric($kundali->timezone ?? null) ? (float) $kundali->timezone : 5.5,
+        ];
+    }
+
+    public function request(string $endpoint, array $payload, string $lang = 'en')
+    {
+        $url = self::BASE_URL . '/' . ltrim($endpoint, '/');
+        try {
+            $res = $this->client($lang)->post($url, $payload);
+            if ($res->status() === 429) {
+                usleep(1200000);
+                $res = $this->client($lang)->post($url, $payload);
+            }
+            return $res;
+        } catch (\Throwable $e) {
+            Log::warning("AstrologyAPI request failed [{$endpoint}]: " . $e->getMessage());
+            return null;
+        }
+    }
+
+    public function getPlanetDetails($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $res = Http::pool(fn (Pool $pool) => [
+            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
+            $this->poolRequest($pool, 'panchang', $lang)->post(self::BASE_URL . '/basic_panchang', $payload),
+            $this->poolRequest($pool, 'astro', $lang)->post(self::BASE_URL . '/astro_details', $payload),
+        ]);
+
+        return $this->formatPlanetDetails(
+            $this->poolJson($res, 'planets'),
+            $this->poolJson($res, 'panchang'),
+            $this->poolJson($res, 'astro')
+        );
+    }
+
+    public function getChartSvg($kundali, ?string $div = 'D1', string $lang = 'en'): string
+    {
+        $chartId = $this->mapChartId($div);
+        $res = $this->request("horo_chart_image/{$chartId}", $this->buildPayload($kundali), $lang);
+        return $this->extractSvg(($res instanceof Response && $res->successful()) ? $res->body() : '', (string) $div);
+    }
+
+    public function getAshtakvarga($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $res = Http::pool(fn (Pool $pool) => [
+            $this->poolRequest($pool, 'sarv', $lang)->post(self::BASE_URL . '/sarvashtak', $payload),
+            $this->poolRequest($pool, 'sun', $lang)->post(self::BASE_URL . '/planet_ashtak/Sun', $payload),
+        ]);
+
+        return $this->formatAshtakvarga(
+            $this->poolJson($res, 'sarv'),
+            $this->poolJson($res, 'sun')
+        );
+    }
+
+    public function getAscendantReport($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $res = Http::pool(fn (Pool $pool) => [
+            $this->poolRequest($pool, 'asc', $lang)->post(self::BASE_URL . '/general_ascendant_report', $payload),
+            $this->poolRequest($pool, 'nak', $lang)->post(self::BASE_URL . '/general_nakshatra_report', $payload),
+            $this->poolRequest($pool, 'astro', $lang)->post(self::BASE_URL . '/astro_details', $payload),
+            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
+            $this->poolRequest($pool, 'gem', $lang)->post(self::BASE_URL . '/basic_gem_suggestion', $payload),
+            $this->poolRequest($pool, 'rudra', $lang)->post(self::BASE_URL . '/rudraksha_suggestion', $payload),
+        ]);
+
+        return $this->formatAscendantReport(
+            $this->poolJson($res, 'asc'),
+            $this->poolJson($res, 'nak'),
+            $this->poolJson($res, 'astro'),
+            $this->poolJson($res, 'planets'),
+            $this->poolJson($res, 'gem'),
+            $this->poolJson($res, 'rudra')
+        );
+    }
+
+    public function getPlanetReport($kundali, string $planet, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $pName = ucfirst(strtolower(trim($planet)));
+        $res = Http::pool(fn (Pool $pool) => [
+            $this->poolRequest($pool, 'planets', $lang)->post(self::BASE_URL . '/planets/extended', $payload),
+            $this->poolRequest($pool, 'house', $lang)->post(self::BASE_URL . "/general_house_report/{$pName}", $payload),
+            $this->poolRequest($pool, 'rashi', $lang)->post(self::BASE_URL . "/general_rashi_report/{$pName}", $payload),
+        ]);
+
+        $planets = $this->indexPlanetsByName($this->poolJson($res, 'planets'));
+        return $this->formatPlanetReport(
+            $pName,
+            $planets,
+            $this->poolJson($res, 'house'),
+            $this->poolJson($res, 'rashi')
+        );
+    }
+
+    public function getDasha($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $poolRes = Http::pool(function (Pool $pool) use ($payload, $lang) {
+            $reqs = [
+                $this->poolRequest($pool, 'major_vdasha', $lang)->post(self::BASE_URL . '/major_vdasha', $payload),
+                $this->poolRequest($pool, 'yogini', $lang)->post(self::BASE_URL . '/sub_yogini_dasha', $payload),
+                $this->poolRequest($pool, 'char_main', $lang)->post(self::BASE_URL . '/major_chardasha', $payload),
+                $this->poolRequest($pool, 'char_curr', $lang)->post(self::BASE_URL . '/current_chardasha', $payload),
+            ];
+            foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
+                $reqs[] = $this->poolRequest($pool, "sub_{$mLord}", $lang)->post(self::BASE_URL . "/sub_vdasha/{$mLord}", $payload);
+            }
+            return $reqs;
+        });
+
+        $subByLord = [];
+        foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
+            $subByLord[$mLord] = $this->poolJson($poolRes, "sub_{$mLord}");
+        }
+
+        return $this->formatDashaBundle(
+            $this->poolJson($poolRes, 'major_vdasha'),
+            $subByLord,
+            $this->poolJson($poolRes, 'yogini'),
+            $this->poolJson($poolRes, 'char_main'),
+            $this->poolJson($poolRes, 'char_curr')
+        );
+    }
+
+    public function getDosha($kundali, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $res = Http::pool(fn (Pool $pool) => [
+            $this->poolRequest($pool, 'manglik', $lang)->post(self::BASE_URL . '/manglik', $payload),
+            $this->poolRequest($pool, 'kalsarpa', $lang)->post(self::BASE_URL . '/kalsarpa_details', $payload),
+            $this->poolRequest($pool, 'pitra', $lang)->post(self::BASE_URL . '/pitra_dosha_report', $payload),
+        ]);
+
+        return $this->formatDoshaBundle(
+            $this->poolJson($res, 'manglik'),
+            $this->poolJson($res, 'kalsarpa'),
+            $this->poolJson($res, 'pitra')
+        );
+    }
+
+    /**
+     * Fetch complete Kundali report in the exact VedicAstroAPI composite schema.
+     */
+    public function getFullKundaliReport($kundali, array $divs, string $lang = 'en'): array
+    {
+        $payload = $this->buildPayload($kundali);
+        $planetNames = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Saturn', 'Jupiter', 'Rahu', 'Ketu'];
+
+        $specs = [
+            'planets' => ['planets/extended', $payload, $lang],
+            'panchang' => ['basic_panchang', $payload, $lang],
+            'astro' => ['astro_details', $payload, $lang],
+            'sarv' => ['sarvashtak', $payload, $lang],
+            'binna_sun' => ['planet_ashtak/Sun', $payload, $lang],
+            'major_vdasha' => ['major_vdasha', $payload, $lang],
+            'yogini' => ['sub_yogini_dasha', $payload, $lang],
+            'char_main' => ['major_chardasha', $payload, $lang],
+            'char_curr' => ['current_chardasha', $payload, $lang],
+            'manglik' => ['manglik', $payload, $lang],
+            'kalsarpa' => ['kalsarpa_details', $payload, $lang],
+            'pitra' => ['pitra_dosha_report', $payload, $lang],
+            'asc' => ['general_ascendant_report', $payload, $lang],
+            'nak' => ['general_nakshatra_report', $payload, $lang],
+            'gem' => ['basic_gem_suggestion', $payload, $lang],
+            'rudra' => ['rudraksha_suggestion', $payload, $lang],
+        ];
+
+        foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
+            $specs["sub_{$mLord}"] = ["sub_vdasha/{$mLord}", $payload, $lang];
+        }
+
+        foreach ($planetNames as $pName) {
+            $specs["house_{$pName}"] = ["general_house_report/{$pName}", $payload, $lang];
+            $specs["rashi_{$pName}"] = ["general_rashi_report/{$pName}", $payload, $lang];
+        }
+
+        foreach ($divs as $div) {
+            $chartId = $this->mapChartId($div);
+            $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
+        }
+
+        $pool = $this->runChunkedPool($specs, 12);
+
+        $rawPlanets = $this->poolJson($pool, 'planets');
+        $rawPanchang = $this->poolJson($pool, 'panchang');
+        $rawAstro = $this->poolJson($pool, 'astro');
+        $indexedPlanets = $this->indexPlanetsByName($rawPlanets);
+
+        $charts = [];
+        foreach ($divs as $div) {
+            $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), $div);
+        }
+
+        $ashBundle = $this->formatAshtakvarga(
+            $this->poolJson($pool, 'sarv'),
+            $this->poolJson($pool, 'binna_sun')
+        );
+
+        $subByLord = [];
+        foreach (self::VIMSHOTTARI_SEQUENCE as $mLord) {
+            $subByLord[$mLord] = $this->poolJson($pool, "sub_{$mLord}");
+        }
+
+        $dashaBundle = $this->formatDashaBundle(
+            $this->poolJson($pool, 'major_vdasha'),
+            $subByLord,
+            $this->poolJson($pool, 'yogini'),
+            $this->poolJson($pool, 'char_main'),
+            $this->poolJson($pool, 'char_curr')
+        );
+
+        $doshaBundle = $this->formatDoshaBundle(
+            $this->poolJson($pool, 'manglik'),
+            $this->poolJson($pool, 'kalsarpa'),
+            $this->poolJson($pool, 'pitra')
+        );
+
+        $planetReports = [];
+        $personal = [];
+        for ($h = 1; $h <= 12; $h++) {
+            $occupants = [];
+            foreach ($indexedPlanets as $name => $pData) {
+                if ($name !== 'Ascendant' && (int) ($pData['house'] ?? 0) === $h) {
+                    $occupants[] = "{$name} ({$pData['sign']})";
+                }
+            }
+            $personal[] = [
+                'personalised_prediction' => !empty($occupants)
+                    ? "Planets in House {$h}: " . implode(', ', $occupants) . '.'
+                    : "House {$h} has no planetary placement.",
+            ];
+        }
+
+        foreach ($planetNames as $pName) {
+            $hData = $this->poolJson($pool, "house_{$pName}");
+            $rData = $this->poolJson($pool, "rashi_{$pName}");
+            $planetReports[$pName] = $this->formatPlanetReport($pName, $indexedPlanets, $hData, $rData);
+            if (!empty($hData['house_report'])) {
+                $personal[0]['personalised_prediction'] = trim($personal[0]['personalised_prediction']);
+            }
+        }
+
+        return [
+            'message' => 'Kundali Report Fetched Successfully',
+            'recordList' => $kundali,
+            'personal' => ['status' => 200, 'response' => $personal],
+            'ashtakvarga' => $ashBundle['ashtakvarga'],
+            'binnashtakvarga' => $ashBundle['binnashtakvarga'],
+            'planet' => $this->formatPlanetDetails($rawPlanets, $rawPanchang, $rawAstro),
+            'charts' => $charts,
+            'mahaDasha' => $dashaBundle['mahaDasha'],
+            'mahaDashaPrediction' => $dashaBundle['mahaDashaPrediction'],
+            'antarDasha' => $dashaBundle['antarDasha'],
+            'charDashaCurrent' => $dashaBundle['charDashaCurrent'],
+            'charDashaMain' => $dashaBundle['charDashaMain'],
+            'yoginiDashaMain' => $dashaBundle['yoginiDashaMain'],
+            'yoginiDashaSub' => $dashaBundle['yoginiDashaSub'],
+            'paryantarDasha' => $dashaBundle['paryantarDasha'],
+            'mangalDosh' => $doshaBundle['mangalDosh'],
+            'kaalsarpDosh' => $doshaBundle['kaalsarpDosh'],
+            'manglikDosh' => $doshaBundle['manglikDosh'],
+            'pitraDosh' => $doshaBundle['pitraDosh'],
+            'papasamayaDosh' => $doshaBundle['papasamayaDosh'],
+            'ascendantReport' => $this->formatAscendantReport(
+                $this->poolJson($pool, 'asc'),
+                $this->poolJson($pool, 'nak'),
+                $rawAstro,
+                $rawPlanets,
+                $this->poolJson($pool, 'gem'),
+                $this->poolJson($pool, 'rudra')
+            ),
+            'planetReport' => $planetReports,
+            'status' => 200,
+        ];
+    }
+
+    /**
+     * Fetch horoscope rows (daily, weekly, monthly-as-yearly) mapped to the horoscopes DB schema.
+     */
+    public function fetchHoroscopeBatch(string $period, array $zodiacMap, array $langs, ?array $weekRange = null): array
+    {
+        $specs = [];
+        foreach ($zodiacMap as $idx => $signName) {
+            $slug = strtolower($signName);
+            $ep = match ($period) {
+                'daily' => "sun_sign_prediction/daily/{$slug}",
+                'weekly' => "horoscope_prediction/weekly/{$slug}",
+                default => "horoscope_prediction/monthly/{$slug}",
+            };
+            foreach ($langs as $lang) {
+                $specs["{$idx}_{$lang}"] = [$ep, ['timezone' => 5.5], $lang];
+            }
+        }
+
+        $responses = $this->runChunkedPool($specs, 6);
+
+        $rows = [];
+        $today = date('Y-m-d');
+
+        foreach ($zodiacMap as $idx => $signName) {
+            foreach ($langs as $lang) {
+                $resp = $responses["{$idx}_{$lang}"] ?? null;
+                if (!$resp || !$resp instanceof \Illuminate\Http\Client\Response || !$resp->successful()) {
+                    continue;
+                }
+                $json = $resp->json();
+                if (empty($json['status']) || empty($json['prediction'])) {
+                    continue;
+                }
+
+                $pred = $json['prediction'];
+                if ($period === 'daily' && is_array($pred)) {
+                    $summary = implode("\n\n", array_filter([
+                        !empty($pred['personal_life']) ? 'Personal Life: ' . $pred['personal_life'] : null,
+                        !empty($pred['profession']) ? 'Profession: ' . $pred['profession'] : null,
+                        !empty($pred['health']) ? 'Health: ' . $pred['health'] : null,
+                        !empty($pred['emotions']) ? 'Emotions: ' . $pred['emotions'] : null,
+                        !empty($pred['travel']) ? 'Travel: ' . $pred['travel'] : null,
+                        !empty($pred['luck']) ? 'Luck: ' . $pred['luck'] : null,
+                    ]));
+                    $rows[] = $this->buildHoroscopeRow($signName, $lang, $summary, config('constants.DAILY_HORSCOPE'), $today, null, null, null, $pred);
+                } elseif ($period === 'weekly') {
+                    $summary = is_array($pred) ? implode("\n\n", $pred) : (string) $pred;
+                    $rows[] = $this->buildHoroscopeRow(
+                        $signName,
+                        $lang,
+                        $summary,
+                        config('constants.WEEKLY_HORSCOPE'),
+                        $today,
+                        $weekRange['startdate'] ?? null,
+                        $weekRange['enddate'] ?? null
+                    );
+                } else {
+                    $summary = is_array($pred) ? implode("\n\n", $pred) : (string) $pred;
+                    $monthLabel = $json['prediction_month'] ?? date('F Y');
+                    $rows[] = $this->buildHoroscopeRow(
+                        $signName,
+                        $lang,
+                        $summary,
+                        config('constants.YEARLY_HORSCOPE'),
+                        $today,
+                        date('Y-01-01'),
+                        date('Y-12-31'),
+                        $monthLabel
+                    );
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    private function buildHoroscopeRow(
+        string $signName,
+        string $lang,
+        string $botResponse,
+        $type,
+        string $date,
+        ?string $startDate,
+        ?string $endDate,
+        ?string $monthRange = null,
+        array $dailyPred = []
+    ): array {
+        $row = [
+            'zodiac' => $signName,
+            'total_score' => 0,
+            'lucky_color' => '',
+            'lucky_color_code' => '',
+            'lucky_number' => $monthRange !== null ? '' : '[]',
+            'physique' => 0,
+            'status' => 0,
+            'finances' => 0,
+            'relationship' => 0,
+            'career' => 0,
+            'travel' => 0,
+            'family' => 0,
+            'friends' => 0,
+            'health' => 0,
+            'bot_response' => $botResponse,
+            'date' => $date,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'type' => $type,
+            'langcode' => $lang,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+
+        $row['health_remark'] = $dailyPred['health'] ?? '';
+        $row['career_remark'] = $dailyPred['profession'] ?? '';
+        $row['relationship_remark'] = $dailyPred['personal_life'] ?? '';
+        $row['travel_remark'] = $dailyPred['travel'] ?? '';
+        $row['family_remark'] = $dailyPred['emotions'] ?? '';
+        $row['friends_remark'] = '';
+        $row['finances_remark'] = '';
+        $row['status_remark'] = $dailyPred['luck'] ?? '';
+
+        if ($monthRange !== null) {
+            $row['month_range'] = $monthRange;
+        }
+
+        return $row;
+    }
+
+    private function formatPlanetDetails(array $planets, array $pan, array $astro): array
+    {
+        $idMap = [
+            0 => 'Sun', 1 => 'Moon', 2 => 'Mars', 3 => 'Mercury',
+            4 => 'Jupiter', 5 => 'Venus', 6 => 'Saturn', 7 => 'Rahu',
+            8 => 'Ketu', 9 => 'Ascendant',
+        ];
+        $response = [];
+        $idx = 0;
+        foreach ($planets as $p) {
+            $id = isset($p['id']) ? (int) $p['id'] : null;
+            $rawName = (string) ($p['name'] ?? '');
+            $enName = ($id !== null && isset($idMap[$id])) ? $idMap[$id] : ucfirst(strtolower($rawName));
+            $displayName = $rawName !== '' ? trim($rawName) : $enName;
+            $response[$idx++] = [
+                'name' => self::PLANET_SHORT_NAMES[$enName] ?? mb_substr($displayName, 0, 2, 'UTF-8'),
+                'full_name' => $displayName,
+                'local_degree' => round((float) ($p['normDegree'] ?? 0), 4),
+                'global_degree' => round((float) ($p['fullDegree'] ?? 0), 4),
+                'rasi_no' => $p['sign_id'] ?? (array_search(strtolower((string) ($p['sign'] ?? '')), self::SIGN_ORDER, true) + 1 ?: null),
+                'zodiac' => $p['sign'] ?? 'N/A',
+                'house' => $p['house'] ?? null,
+                'nakshatra' => $p['nakshatra'] ?? 'N/A',
+                'nakshatra_lord' => $p['nakshatraLord'] ?? '',
+                'nakshatra_pada' => $p['nakshatra_pad'] ?? null,
+                'retro' => ($p['isRetro'] ?? 'false') === 'true' || $p['isRetro'] === true,
+                'is_combust' => (bool) ($p['is_planet_set'] ?? false),
+            ];
+        }
+
+        $dayName = $pan['day'] ?? 'N/A';
+        $response['rasi'] = $astro['sign'] ?? ($this->indexPlanetsByName($planets)['Moon']['sign'] ?? 'N/A');
+        $response['nakshatra'] = $astro['Naksahtra'] ?? ($pan['nakshatra'] ?? 'N/A');
+        $response['panchang'] = [
+            'tithi' => $pan['tithi'] ?? ($astro['Tithi'] ?? 'N/A'),
+            'yoga' => $pan['yog'] ?? ($astro['Yog'] ?? 'N/A'),
+            'karana' => $pan['karan'] ?? ($astro['Karan'] ?? 'N/A'),
+            'sunrise_at_birth' => $pan['vedic_sunrise'] ?? ($pan['sunrise'] ?? 'N/A'),
+            'sunset_at_birth' => $pan['vedic_sunset'] ?? ($pan['sunset'] ?? 'N/A'),
+            'ayanamsa_name' => 'Lahiri',
+            'hora_lord' => self::DAY_LORDS[$dayName] ?? 'N/A',
+            'day_lord' => self::DAY_LORDS[$dayName] ?? 'N/A',
+            'day_of_birth' => $dayName,
+        ];
+
+        return ['status' => 200, 'response' => $response];
+    }
+
+    private function formatAshtakvarga(array $sarv, array $binnaSun): array
+    {
+        $sarvPts = $sarv['ashtak_points'] ?? [];
+        $planetCols = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'];
+        $points = [];
+        $totals = [];
+
+        foreach ($planetCols as $pl) {
+            $k = strtolower($pl);
+            $row = [];
+            foreach (self::SIGN_ORDER as $sign) {
+                $row[] = (int) ($sarvPts[$sign][$k] ?? 0);
+            }
+            $points[] = $row;
+        }
+        foreach (self::SIGN_ORDER as $sign) {
+            $totals[] = (int) ($sarvPts[$sign]['total'] ?? 0);
+        }
+
+        $binnaPts = $binnaSun['ashtak_points'] ?? [];
+        $binnaResp = [];
+        foreach (array_merge($planetCols, ['Ascendant']) as $col) {
+            $k = strtolower($col);
+            $colRows = [];
+            foreach (self::SIGN_ORDER as $sign) {
+                $colRows[] = (int) ($binnaPts[$sign][$k] ?? 0);
+            }
+            $binnaResp[$col] = $colRows;
+        }
+
+        return [
+            'ashtakvarga' => [
+                'status' => 200,
+                'response' => [
+                    'ashtakvarga_order' => $planetCols,
+                    'ashtakvarga_points' => $points,
+                    'ashtakvarga_total' => $totals,
+                ],
+            ],
+            'binnashtakvarga' => [
+                'status' => 200,
+                'response' => $binnaResp,
+            ],
+        ];
+    }
+
+    private function formatDashaBundle(array $majors, array $subByLord, array $yogini, array $charMain, array $charCurr): array
+    {
+        $mahadasha = [];
+        $mahadashaOrder = [];
+        $predictions = [];
+        $antardashas = [];
+        $antardashaOrder = [];
+        $paryantardasha = [];
+        $paryantardashaOrder = [];
+
+        foreach ($majors as $m) {
+            $lord = $m['planet'] ?? '';
+            $start = trim((string) ($m['start'] ?? ''));
+            $end = trim((string) ($m['end'] ?? ''));
+            $mahadasha[] = $lord;
+            $mahadashaOrder[] = "{$start} to {$end}";
+            $predictions[] = [
+                'dasha' => $lord,
+                'dasha_start_year' => $this->extractYear($start),
+                'dasha_end_year' => $this->extractYear($end),
+                'prediction' => "{$lord} Mahadasha runs from {$start} to {$end}.",
+                'planet_in_zodiac' => $lord,
+            ];
+
+            $mAntars = [];
+            $mAntarOrders = [];
+            $mParys = [];
+            $mParyOrders = [];
+
+            foreach ($subByLord[$lord] ?? [] as $a) {
+                $aLord = $a['planet'] ?? '';
+                $aStart = trim((string) ($a['start'] ?? ''));
+                $aEnd = trim((string) ($a['end'] ?? ''));
+                $mAntars[] = "{$lord}/{$aLord}";
+                $mAntarOrders[] = "{$aStart} to {$aEnd}";
+
+                [$pNames, $pDates] = $this->computePratyantardasha($lord, $aLord, $aStart, $aEnd);
+                $mParys[] = $pNames;
+                $mParyOrders[] = $pDates;
+            }
+
+            $antardashas[] = $mAntars;
+            $antardashaOrder[] = $mAntarOrders;
+            $paryantardasha[] = $mParys;
+            $paryantardashaOrder[] = $mParyOrders;
+        }
+
+        $yogList = [];
+        $yogLords = [];
+        $yogEnds = [];
+        $yogSub = [];
+
+        foreach ($yogini as $y) {
+            $maj = $y['major_dasha'] ?? [];
+            $yName = $maj['dasha_name'] ?? '';
+            $yogList[] = $yName;
+            $yogLords[] = $yName;
+            $yogEnds[] = $maj['end_date'] ?? '';
+
+            $subNames = [];
+            $subEnds = [];
+            foreach ($y['sub_dasha'] ?? [] as $sd) {
+                $subNames[] = $sd['dasha_name'] ?? '';
+                $subEnds[] = $sd['end_date'] ?? '';
+            }
+            $yogSub[] = [
+                'main_dasha' => $yName,
+                'main_dasha_lord' => $yName,
+                'sub_dasha_start_date' => $maj['start_date'] ?? '',
+                'sub_dasha_list' => $subNames,
+                'sub_dasha_end_dates' => $subEnds,
+            ];
+        }
+
+        $charMainSigns = array_map(fn ($c) => $c['sign_name'] ?? '', $charMain);
+        $charMainStart = array_map(fn ($c) => $c['start_date'] ?? '', $charMain);
+        $charMainEnd = array_map(fn ($c) => $c['end_date'] ?? '', $charMain);
+
+        return [
+            'mahaDasha' => [
+                'status' => 200,
+                'response' => [
+                    'mahadasha' => $mahadasha,
+                    'mahadasha_order' => $mahadashaOrder,
+                ],
+            ],
+            'mahaDashaPrediction' => [
+                'status' => 200,
+                'response' => ['dashas' => $predictions],
+            ],
+            'antarDasha' => [
+                'status' => 200,
+                'response' => [
+                    'antardashas' => $antardashas,
+                    'antardasha_order' => $antardashaOrder,
+                ],
+            ],
+            'charDashaCurrent' => [
+                'status' => 200,
+                'response' => [
+                    'main_dasha' => $charCurr['major_dasha']['sign_name'] ?? '',
+                    'sub_dasha' => $charCurr['sub_dasha']['sign_name'] ?? '',
+                    'sub_sub_dasha' => $charCurr['sub_sub_dasha']['sign_name'] ?? '',
+                    'start_date' => $charCurr['sub_sub_dasha']['start_date'] ?? '',
+                    'end_date' => $charCurr['sub_sub_dasha']['end_date'] ?? '',
+                ],
+            ],
+            'charDashaMain' => [
+                'status' => 200,
+                'response' => [
+                    'dasha_list' => $charMainSigns,
+                    'start_date' => $charMainStart,
+                    'end_date' => $charMainEnd,
+                ],
+            ],
+            'yoginiDashaMain' => [
+                'status' => 200,
+                'response' => [
+                    'dasha_list' => $yogList,
+                    'dasha_lord_list' => $yogLords,
+                    'dasha_end_dates' => $yogEnds,
+                ],
+            ],
+            'yoginiDashaSub' => [
+                'status' => 200,
+                'response' => $yogSub,
+            ],
+            'paryantarDasha' => [
+                'status' => 200,
+                'response' => [
+                    'paryantardasha' => $paryantardasha,
+                    'paryantardasha_order' => $paryantardashaOrder,
+                ],
+            ],
+        ];
+    }
+
+    private function formatDoshaBundle(array $manglik, array $kalsarpa, array $pitra): array
+    {
+        $isMangal = (bool) ($manglik['is_present'] ?? false);
+        $pct = (float) ($manglik['percentage_manglik_present'] ?? 0);
+        $aspects = array_values(array_merge(
+            $manglik['manglik_present_rule']['based_on_house'] ?? [],
+            $manglik['manglik_present_rule']['based_on_aspect'] ?? [],
+            $manglik['manglik_cancel_rule'] ?? []
+        ));
+        $mangalMsg = $manglik['manglik_report'] ?? ($isMangal ? "Manglik Dosha ({$pct}%)" : 'No Manglik Dosha present.');
+
+        $mangalPayload = [
+            'status' => 200,
+            'response' => [
+                'is_dosha_present' => $isMangal,
+                'factors' => $aspects,
+                'aspects' => $aspects,
+                'percentage_present' => $pct,
+                'bot_response' => $mangalMsg,
+            ],
+        ];
+
+        $ksPresent = (bool) ($kalsarpa['present'] ?? false);
+        $kaalsarp = [
+            'status' => 200,
+            'response' => [
+                'is_dosha_present' => $ksPresent,
+                'bot_response' => $kalsarpa['one_line'] ?? ($ksPresent ? 'Kaal Sarp Dosha is present.' : 'No Kaal Sarp Dosha detected.'),
+                'remedies' => $kalsarpa['report']['remedies'] ?? [],
+            ],
+        ];
+
+        $pitraPresent = (bool) ($pitra['is_pitri_dosha_present'] ?? false);
+        $pitraDosh = [
+            'status' => 200,
+            'response' => [
+                'is_dosha_present' => $pitraPresent,
+                'bot_response' => $pitra['conclusion'] ?? ($pitraPresent ? 'Pitra Dosha detected.' : 'No Pitra Dosha detected.'),
+            ],
+        ];
+
+        return [
+            'mangalDosh' => $mangalPayload,
+            'kaalsarpDosh' => $kaalsarp,
+            'manglikDosh' => $mangalPayload,
+            'pitraDosh' => $pitraDosh,
+            'papasamayaDosh' => [
+                'status' => 200,
+                'response' => ['rahu_papa' => 0, 'sun_papa' => 0, 'saturn_papa' => 0, 'mars_papa' => 0],
+            ],
+        ];
+    }
+
+    private function formatAscendantReport(array $asc, array $nak, array $astro, array $rawPlanets, array $gem = [], array $rudra = []): array
+    {
+        $planets = $this->indexPlanetsByName($rawPlanets);
+        $sign = $asc['asc_report']['ascendant'] ?? ($astro['ascendant'] ?? 'N/A');
+        $lord = $astro['ascendant_lord'] ?? (self::SIGN_LORDS[$sign] ?? 'N/A');
+        $lordData = $planets[$lord] ?? [];
+
+        $lifeGem = $gem['LIFE']['name'] ?? null;
+        $luckyGem = $gem['LUCKY']['name'] ?? null;
+        $gemsText = implode(' / ', array_filter([$lifeGem, $luckyGem]));
+        $fastDay = $gem['LIFE']['wear_day'] ?? '';
+        $rudraText = $rudra['recommend'] ?? ($rudra['name'] ?? '');
+        $familyNak = !empty($nak['family']) ? implode(' ', (array) $nak['family']) : '';
+
+        return [
+            'status' => 200,
+            'response' => [[
+                'ascendant' => $sign,
+                'ascendant_lord' => $lord,
+                'ascendant_lord_location' => $lordData['sign'] ?? 'N/A',
+                'ascendant_lord_house_location' => $lordData['house'] ?? 'N/A',
+                'general_prediction' => $asc['asc_report']['report'] ?? '',
+                'personalised_prediction' => !empty($nak['character']) ? implode(' ', (array) $nak['character']) : '',
+                'verbal_location' => ($lordData['sign'] ?? 'N/A') . ' (House ' . ($lordData['house'] ?? 'N/A') . ')',
+                'ascendant_lord_strength' => $lordData['planet_awastha'] ?? '',
+                'symbol' => $sign,
+                'zodiac_characteristics' => !empty($nak['physical']) ? implode(' ', (array) $nak['physical']) : '',
+                'lucky_gem' => $gemsText ?: '-',
+                'day_for_fasting' => $fastDay ?: '-',
+                'gayatri_mantra' => !empty($gem['LIFE']['gem_deity']) ? ('Deity: ' . $gem['LIFE']['gem_deity']) : '-',
+                'flagship_qualities' => trim(($astro['Varna'] ?? '') . (!empty($astro['Gan']) ? ' / ' . $astro['Gan'] : '')) ?: '-',
+                'spirituality_advice' => $rudraText ?: ($familyNak ?: '-'),
+                'good_qualities' => !empty($nak['education']) ? implode(' ', (array) $nak['education']) : '-',
+                'bad_qualities' => !empty($nak['health']) ? implode(' ', (array) $nak['health']) : '-',
+            ]],
+        ];
+    }
+
+    private function formatPlanetReport(string $planet, array $planets, array $house, array $rashi): array
+    {
+        $p = $planets[$planet] ?? null;
+        if (!$p) {
+            return ['status' => 404, 'response' => []];
+        }
+
+        $sign = $p['sign'] ?? 'N/A';
+        $lord = $p['signLord'] ?? (self::SIGN_LORDS[$sign] ?? 'N/A');
+        $lordData = $planets[$lord] ?? [];
+        $isCombust = (bool) ($p['is_planet_set'] ?? false);
+        $isRetro = ($p['isRetro'] ?? 'false') === 'true' || $p['isRetro'] === true;
+
+        $afflictions = [];
+        if ($isCombust) {
+            $afflictions[] = 'Combust';
+        }
+        if ($isRetro) {
+            $afflictions[] = 'Retrograde';
+        }
+
+        $houseText = !empty($house['house_report']) ? trim(strip_tags((string) $house['house_report'])) : "{$planet} in {$sign} (House " . ($p['house'] ?? 'N/A') . ').';
+        $rashiText = !empty($rashi['rashi_report']) ? trim(strip_tags((string) $rashi['rashi_report'])) : "{$planet} in {$sign}, ruled by {$lord}.";
+
+        return [
+            'status' => 200,
+            'response' => [[
+                'planet_location' => $sign,
+                'planet_native_location' => $p['house'] ?? 'N/A',
+                'planet_zodiac' => $sign,
+                'zodiac_lord' => $lord,
+                'zodiac_lord_location' => $lordData['sign'] ?? 'N/A',
+                'zodiac_lord_house_location' => $lordData['house'] ?? 'N/A',
+                'general_prediction' => $houseText,
+                'planet_definitions' => "{$planet} degree: " . round((float) ($p['normDegree'] ?? 0), 2) . '° | Nakshatra: ' . ($p['nakshatra'] ?? 'N/A'),
+                'gayatri_mantra' => '-',
+                'qualities_long' => 'Awastha: ' . ($p['planet_awastha'] ?? 'Normal') . ' | Nakshatra Lord: ' . ($p['nakshatraLord'] ?? 'N/A'),
+                'qualities_short' => $isRetro ? 'Retrograde' : 'Direct',
+                'affliction' => !empty($afflictions) ? implode(', ', $afflictions) : 'None',
+                'personalised_prediction' => '',
+                'verbal_location' => $sign . ' (House ' . ($p['house'] ?? 'N/A') . ')',
+                'planet_zodiac_prediction' => $rashiText,
+                'character_keywords_positive' => array_values(array_filter([
+                    $p['nakshatra'] ?? null,
+                    $p['planet_awastha'] ?? null,
+                ])),
+                'character_keywords_negative' => $afflictions,
+            ]],
+        ];
+    }
+
+    private function computePratyantardasha(string $mLord, string $aLord, string $startStr, string $endStr): array
+    {
+        $names = [];
+        $orders = [];
+        $startTs = $this->parseDashaTimestamp($startStr);
+        $endTs = $this->parseDashaTimestamp($endStr);
+        $idx = array_search($aLord, self::VIMSHOTTARI_SEQUENCE, true);
+        if ($idx === false) {
+            $idx = 0;
+        }
+
+        $cursor = $startTs;
+        $span = max(0, $endTs - $startTs);
+        $count = count(self::VIMSHOTTARI_SEQUENCE);
+
+        for ($i = 0; $i < $count; $i++) {
+            $pLord = self::VIMSHOTTARI_SEQUENCE[($idx + $i) % $count];
+            $weight = (self::VIMSHOTTARI_WEIGHTS[$pLord] ?? 10) / 120;
+            $next = ($i === $count - 1) ? $endTs : (int) round($cursor + ($span * $weight));
+            $names[] = "{$mLord}/{$aLord}/{$pLord}";
+            $orders[] = date('d-m-Y', $cursor) . ' to ' . date('d-m-Y', $next);
+            $cursor = $next;
+        }
+
+        return [$names, $orders];
+    }
+
+    private function parseDashaTimestamp(string $raw): int
+    {
+        $normalized = preg_replace('/\s+/', ' ', trim($raw));
+        $ts = strtotime((string) $normalized);
+        return $ts !== false ? $ts : time();
+    }
+
+    private function extractYear(string $raw): string
+    {
+        if (preg_match('/(\d{4})/', $raw, $m)) {
+            return $m[1];
+        }
+        return '';
+    }
+
+    private function indexPlanetsByName(array $planets): array
+    {
+        $idMap = [
+            0 => 'Sun', 1 => 'Moon', 2 => 'Mars', 3 => 'Mercury',
+            4 => 'Jupiter', 5 => 'Venus', 6 => 'Saturn', 7 => 'Rahu',
+            8 => 'Ketu', 9 => 'Ascendant',
+        ];
+        $out = [];
+        foreach ($planets as $p) {
+            $id = isset($p['id']) ? (int) $p['id'] : null;
+            $name = ($id !== null && isset($idMap[$id]))
+                ? $idMap[$id]
+                : ucfirst(strtolower((string) ($p['name'] ?? '')));
+            if ($name !== '') {
+                $out[$name] = $p;
+            }
+        }
+        return $out;
+    }
+
+    private function mapChartId(?string $div): string
+    {
+        $d = strtoupper(trim((string) ($div ?: 'D1')));
+        return match ($d) {
+            'CHALIT' => 'chalit',
+            'KP_CHALIT' => 'kp_chalit',
+            'SUN' => 'SUN',
+            'MOON' => 'MOON',
+            default => $d,
+        };
+    }
+
+    private function extractSvg(string $body, string $div): string
+    {
+        $decoded = json_decode($body, true);
+        $candidate = is_array($decoded) ? ($decoded['svg'] ?? '') : (is_string($decoded) ? $decoded : $body);
+        if (is_string($candidate) && preg_match('/<svg.*?<\/svg>/s', $candidate, $m)) {
+            $svg = $m[0];
+            if (stripos($svg, 'viewBox') === false && preg_match('/<svg\b([^>]*)>/i', $svg, $tag)) {
+                $attrs = $tag[1];
+                $w = preg_match('/\bwidth=["\']?(\d+(?:\.\d+)?)["\']?/i', $attrs, $wm) ? $wm[1] : '350';
+                $h = preg_match('/\bheight=["\']?(\d+(?:\.\d+)?)["\']?/i', $attrs, $hm) ? $hm[1] : '350';
+                $svg = preg_replace('/<svg\b/i', '<svg viewBox="0 0 ' . $w . ' ' . $h . '"', $svg, 1);
+            }
+            return $svg;
+        }
+        return "No SVG found for div {$div}";
+    }
+
+    private function normalizeLanguage(string $lang): string
+    {
+        return match (strtolower(trim($lang))) {
+            'mr', 'marathi' => 'ma',
+            'ka', 'kannada' => 'kn',
+            'be', 'bengali' => 'bn',
+            'sp', 'spanish' => 'es',
+            '' => 'en',
+            default => strtolower(trim($lang)),
+        };
+    }
+
+    private function poolJson(array $pool, string $key): array
+    {
+        $resp = $pool[$key] ?? null;
+        return ($resp instanceof Response && $resp->successful()) ? ($resp->json() ?? []) : [];
+    }
+
+    private function poolBody(array $pool, string $key): string
+    {
+        $resp = $pool[$key] ?? null;
+        return ($resp instanceof Response && $resp->successful()) ? $resp->body() : '';
+    }
+
+    private function client(string $lang): PendingRequest
+    {
+        $req = Http::connectTimeout(5)
+            ->timeout(12)
+            ->withOptions(['force_ip_resolve' => 'v4'])
+            ->withHeaders(['Accept-Language' => $this->normalizeLanguage($lang)]);
+        if (str_starts_with((string) $this->apiKey, 'ak-')) {
+            return $req->withHeaders(['x-astrologyapi-key' => $this->apiKey]);
+        }
+        return $req->withBasicAuth((string) $this->userId, (string) $this->apiKey);
+    }
+
+    /**
+     * Execute keyed endpoint specs in rate-limit-safe chunks with parallel 429 & transient connect retry.
+     */
+    private function runChunkedPool(array $specs, int $chunkSize = 12): array
+    {
+        $results = [];
+        $keys = array_keys($specs);
+        $retryKeys = [];
+
+        foreach (array_chunk($keys, $chunkSize) as $chunkIdx => $chunkKeys) {
+            if ($chunkIdx > 0) {
+                usleep(80000);
+            }
+
+            $pool = Http::pool(function (Pool $p) use ($chunkKeys, $specs) {
+                $reqs = [];
+                foreach ($chunkKeys as $key) {
+                    [$ep, $body, $lang] = $specs[$key];
+                    $reqs[] = $this->poolRequest($p, $key, $lang)->post(self::BASE_URL . '/' . ltrim($ep, '/'), $body);
+                }
+                return $reqs;
+            });
+
+            foreach ($chunkKeys as $key) {
+                $resp = $pool[$key] ?? null;
+                if (!($resp instanceof Response) || $resp->status() === 429) {
+                    $retryKeys[] = $key;
+                } else {
+                    $results[$key] = $resp;
+                }
+            }
+        }
+
+        $attempt = 0;
+        while (!empty($retryKeys) && $attempt < 2) {
+            $attempt++;
+            usleep(900000 * $attempt);
+            $nextRetry = [];
+
+            foreach (array_chunk($retryKeys, 6) as $rIdx => $rChunk) {
+                if ($rIdx > 0) {
+                    usleep(300000);
+                }
+                $retryPool = Http::pool(function (Pool $p) use ($rChunk, $specs) {
+                    $reqs = [];
+                    foreach ($rChunk as $key) {
+                        [$ep, $body, $lang] = $specs[$key];
+                        $reqs[] = $this->poolRequest($p, $key, $lang)->post(self::BASE_URL . '/' . ltrim($ep, '/'), $body);
+                    }
+                    return $reqs;
+                });
+                foreach ($rChunk as $key) {
+                    $resp = $retryPool[$key] ?? null;
+                    if (!($resp instanceof Response) || $resp->status() === 429) {
+                        $nextRetry[] = $key;
+                        $results[$key] = $resp;
+                    } else {
+                        $results[$key] = $resp;
+                    }
+                }
+            }
+            $retryKeys = $nextRetry;
+        }
+
+        return $results;
+    }
+
+    private function poolRequest(Pool $pool, string $as, string $lang): PendingRequest
+    {
+        $req = $pool->as($as)
+            ->connectTimeout(5)
+            ->timeout(12)
+            ->withOptions(['force_ip_resolve' => 'v4'])
+            ->withHeaders(['Accept-Language' => $this->normalizeLanguage($lang)]);
+        if (str_starts_with((string) $this->apiKey, 'ak-')) {
+            return $req->withHeaders(['x-astrologyapi-key' => $this->apiKey]);
+        }
+        return $req->withBasicAuth((string) $this->userId, (string) $this->apiKey);
+    }
+}
