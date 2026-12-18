@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Notification;
-use App\services\OneSignalService;
+use App\Services\OneSignalService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;

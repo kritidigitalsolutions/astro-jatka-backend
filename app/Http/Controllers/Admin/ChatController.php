@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\UserModel\CallRequest;
 use App\Models\UserModel\ChatRequest;
-use App\services\OneSignalService;
+use App\Services\OneSignalService;
 use Carbon\Carbon;
 use GuzzleHttp\Client;
 use Illuminate\Http\Request;

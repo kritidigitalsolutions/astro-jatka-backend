@@ -551,7 +551,7 @@ function PlacePujaOrder($req, $user_id)
 
     if ($userDeviceDetail && count($userDeviceDetail) > 0) {
         // One signal FOr notification send
-        $oneSignalService = new \App\services\OneSignalService();
+        $oneSignalService = new \App\Services\OneSignalService();
         //    $userPlayerIds = $userDeviceDetail->pluck('subscription_id')->all();
         $userPlayerIds = $userDeviceDetail->pluck('subscription_id')->merge($userDeviceDetail->pluck('subscription_id_web'))->values()->toArray();
         $notification = [

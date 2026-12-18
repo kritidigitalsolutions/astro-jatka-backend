@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Notification;
-use App\services\FCMService;
+use App\Services\FCMService;
 use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
