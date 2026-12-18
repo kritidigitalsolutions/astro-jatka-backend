@@ -247,6 +247,11 @@
                         </div>
                     </div>
 
+                    @include('frontend.partials.saved-kundali-matching', [
+                        'savedMatches' => $savedMatches ?? [],
+                        'isAstrologerPortal' => false,
+                    ])
+
                 </div>
             </div>
         </div>

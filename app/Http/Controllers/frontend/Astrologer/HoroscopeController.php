@@ -50,7 +50,12 @@ class HoroscopeController extends Controller
         if (!astroauthcheck())
             return redirect()->route('front.astrologerlogin');
 
-        return view('frontend.astrologers.pages.kundali-matching', []);
+        $astro = astroauthcheck();
+        $savedMatches = Kundali::savedMatchPairsForUser($astro ? (int) $astro['id'] : null);
+
+        return view('frontend.astrologers.pages.kundali-matching', [
+            'savedMatches' => $savedMatches,
+        ]);
     }
 
     // ------------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -333,15 +333,14 @@
                                                                 </div>
 
                                                             </div>
-                                                            <!--<form class="deletekundaliform">-->
-                                                            <!--    <input type="hidden" value="{{ $getkundali['id']}}" name="id">-->
-                                                            <!--    <div class="col-2 text-center align-self-center mt-2">-->
-                                                            <!--        <a class="deletekundali">-->
-                                                            <!--            <i class="fa-solid fa-trash "></i>-->
-                                                            <!--        </a>-->
-
-                                                            <!--    </div>-->
-                                                            <!--</form>-->
+                                                            <div class="col-2 text-center align-self-center mt-2">
+                                                                <form class="deletekundaliform">
+                                                                    <input type="hidden" value="{{ $getkundali['id'] }}" name="id">
+                                                                    <a href="javascript:void(0)" class="deletekundali" title="Delete Kundali" style="color:#ff5c5c;cursor:pointer;font-size:15px;">
+                                                                        <i class="fa-solid fa-trash"></i>
+                                                                    </a>
+                                                                </form>
+                                                            </div>
                                                         </div>
                                                     </li>
                                                 @endforeach
@@ -735,9 +734,9 @@ $apikey = $getsystemflag->where('name', 'googleMapApiKey')->first();
                                 toastr.success('Kundali Deleted Successfully');
                                 window.location.reload();
                             },
-                            error: function(xhr, status, error) {
-                                var errorMessage = JSON.parse(xhr.responseText).error.paymentMethod[0];
-                                toastr.error(errorMessage);
+                            error: function(xhr) {
+                                var errMsg = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error)) || 'Failed to delete Kundali';
+                                toastr.error(errMsg);
                             }
                         });
                     }

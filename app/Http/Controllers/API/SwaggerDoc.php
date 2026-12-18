@@ -6,12 +6,12 @@ use OpenApi\Annotations as OA;
 
 /**
  * @OA\Info(
- *     title="Astroway Backend Mobile REST API",
+ *     title="Astro Jatakamitra Backend Mobile REST API",
  *     version="1.0.0",
- *     description="Complete Interactive Swagger OpenAPI 3.0 Documentation for Astroway Customer App, Astrologer Partner App, and Admin Services.",
+ *     description="Complete Interactive Swagger OpenAPI 3.0 Documentation for Astro Jatakamitra Customer App, Astrologer Partner App, and Admin Services.",
  *     @OA\Contact(
- *         email="support@astroway.com",
- *         name="Astroway API Support"
+ *         email="support@astrojatakamitra.com",
+ *         name="Astro Jatakamitra API Support"
  *     )
  * )
  *

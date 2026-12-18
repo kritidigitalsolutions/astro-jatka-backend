@@ -24,7 +24,8 @@ License: You must have a valid license purchased only from themeforest(the above
 <head>
     <title>{{$appName->value}}</title>
     <meta charset="utf-8">
-    <link as="image" fetchpriority="high" href="{{ asset($logo->value) }}" rel="preload shortcut icon">
+    <link as="image" fetchpriority="high" href="{{ asset('public/images/brand/favicon.png') }}" rel="preload shortcut icon">
+    <link href="{{ asset('public/favicon.ico') }}" rel="icon" type="image/x-icon">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" defer/>
     <link rel="stylesheet" type="text/css" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css" defer>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" defer>

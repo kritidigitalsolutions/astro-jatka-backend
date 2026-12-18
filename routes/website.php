@@ -150,7 +150,6 @@ Route::get('refundPolicy', [FrontendPageManagementController::class, 'refundPoli
 Route::get('about-us', [FrontendPageManagementController::class, 'aboutus'])->name('front.aboutus');
 Route::get('contact', [FrontendPageManagementController::class, 'contactUS'])->name('front.contact');
 Route::post('savecontactUS', [FrontendPageManagementController::class, 'SavecontactUS'])->name('front.store.contact');
-Route::get('/{slug}', [FrontendPageManagementController::class, 'show'])->name('pages.show');
 
 Route::get('/' . $professionTitle . '-privacy-policy', [FrontendPageManagementController::class, 'astrologerPrivacyPolicy'])->name('front.astrologerPrivacyPolicy');
 Route::get('/' . $professionTitle . '-terms-condition', [FrontendPageManagementController::class, 'astrologerTermsCondition'])->name('front.astrologerTermsCondition');
@@ -164,7 +163,10 @@ Route::post('/' . $professionTitle . '/viewstory', [HomeController::class, 'view
 Route::get('astrologer-terms-and-condition', [FrontendPageManagementController::class, 'astrologertermsconditionforapp'])->name('front.astrologertermsconditionforapp');
 Route::get('astrologer-privacy-and-policy', [FrontendPageManagementController::class, 'astrologerprivacyPolicyApp'])->name('front.astrologerprivacyPolicyApp');
 // Astrologers Section
+Route::get('/' . $professionTitle . 's', [AstrologerAuthController::class, 'astrologerlogin'])->name('front.astrologers.alias');
+Route::get('/' . $professionTitle . '-login', [AstrologerAuthController::class, 'astrologerlogin'])->name('front.astrologerlogin.alias');
 Route::middleware(['web'])->prefix($professionTitle)->group(function () use ($professionTitle) {
+    Route::get('/', [AstrologerAuthController::class, 'astrologerlogin'])->name('front.astrologer.root');
     Route::get('/login', [AstrologerAuthController::class, 'astrologerlogin'])->name('front.astrologerlogin');
     Route::get('/registration', [AstrologerAuthController::class, 'astrologerregister'])->name('front.astrologerregister');
     Route::post('/registration', [AstrologerAuthController::class, 'astrologerstore'])->name('front.astrologerstore');
@@ -247,3 +249,6 @@ Route::post('/broadcast/endpuja', [BroadcastController::class, 'endPujabyAstrolo
 Route::get('puja-update-commission', [BroadcastController::class, 'pujaUpdateCommission'])->name('pujaUpdateCommission');
 
 Route::post('/store-defaulter-message', [DefaulterMessageController::class, 'storeDefaulterMessage']);
+
+// Keep catch-all CMS page slug route last so it never shadows static routes
+Route::get('/{slug}', [FrontendPageManagementController::class, 'show'])->name('pages.show');

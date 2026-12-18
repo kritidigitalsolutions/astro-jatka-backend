@@ -560,17 +560,35 @@ class KundaliController extends Controller
     public function deleteKundali(Request $req)
     {
         try {
-            if (!Auth::guard('api')->user()) {
+            $user = Auth::guard('api')->user();
+            if (!$user) {
                 return response()->json(['error' => 'Unauthorized', 'status' => 401], 401);
             }
-            $kundali = Kundali::find($req->id);
-            if ($kundali) {
-                $kundali->delete();
+
+            $ids = array_values(array_filter(array_map('intval', array_merge(
+                (array) ($req->input('ids') ?? []),
+                [$req->input('id'), $req->input('female_id')]
+            ))));
+
+            if (empty($ids)) {
+                return response()->json(['message' => 'Kundali ID is required', 'status' => 400], 400);
+            }
+
+            $deleted = Kundali::whereIn('id', $ids)
+                ->where('createdBy', $user->id)
+                ->delete();
+
+            if ($deleted > 0) {
                 return response()->json([
                     'message' => 'Kundali delete Sucessfully',
                     'status' => 200,
                 ], 200);
             }
+
+            return response()->json([
+                'message' => 'Kundali not found',
+                'status' => 404,
+            ], 404);
         } catch (\Exception $e) {
             return response()->json([
                 'error' => false,

@@ -563,10 +563,10 @@ $apikey = DB::table('systemflag')->where('name', 'googleMapApiKey')->first();
                             <div id="ATAAIOfferTile" class="psychic-card overflow-hidden expertOnline ask-guruji" data-astrologer-id="${astrologer.id}">
                                 <ul class="list-unstyled d-flex mb-0">
                                     <li class="mr-3 position-relative psychic-presence status-online" data-status="online">
-                                        <a href="${astrologer.slug ? '/astrologer-details/' + astrologer.slug : '#'}">
+                                        <a href="${astrologer.slug ? '{{ url("/") }}/astrologer-details/' + astrologer.slug : '#'}">
                                             <div class="psyich-img position-relative">
                                                 ${astrologer.profileImage ? `
-                                                    <img src="/${astrologer.profileImage}" width="85" height="85" style="border-radius:50%;" loading="lazy" onerror="this.onerror=null;this.src='/public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png';">
+                                                    <img src="{{ url('/') }}/${astrologer.profileImage}" width="85" height="85" style="border-radius:50%;" loading="lazy" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';">
                                                 ` : `
                                                     <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}" width="85" height="85" style="border-radius:50%;">
                                                 `}

@@ -31,7 +31,8 @@
 
     <link href="{{request()->url()}}" rel="canonical" />
 
-    <link href="{{asset($logo->value)}}" rel="shortcut icon" type="image/x-icon" />
+    <link href="{{ asset('public/images/brand/favicon.png') }}" rel="shortcut icon" type="image/png" />
+    <link href="{{ asset('public/favicon.ico') }}" rel="icon" type="image/x-icon" />
 
 
     <link rel="preconnect" as="font"

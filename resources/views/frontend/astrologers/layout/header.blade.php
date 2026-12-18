@@ -278,12 +278,7 @@
 
                     <a class="text-decoration-none" href="{{ route('front.astrologerindex') }}">
                         <div class="d-flex align-items-center ml-2">
-                            <img src="{{ asset($logo->value) }}" alt="{{ $appName->value }}" class="img-fluid" width="50"
-                                height="50">
-                            <div class="astroway-logo-ntext ml-2">
-                                <span class="astroway-logo-text notranslate">{{ $appName->value }}</span>
-                                {{-- <span class="astroway-logo-subtext notranslate">Consult Online {{ $professionTitle }}s Anytime</span> --}}
-                            </div>
+                            <img src="{{ asset('public/images/brand/BrandLogo.png') }}" alt="{{ $appName->value }}" class="img-fluid" style="height: 44px; width: auto; max-width: 240px; object-fit: contain;">
                         </div>
                     </a>
                 </div>

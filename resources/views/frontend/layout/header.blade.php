@@ -359,10 +359,7 @@
             <!-- Left Side: Brand Logo & Name -->
             <a class="navbar-brand-link text-decoration-none" href="{{ route('front.home') }}">
                 <div class="d-flex align-items-center">
-                    <img src="{{ asset($logo->value) }}" alt="{{ $appName->value }}" class="brand-logo-img img-fluid" width="45" height="45">
-                    <div class="brand-text-container ml-2">
-                        <span class="brand-name notranslate font-weight-bold font-20 text-dark">{{ $appName->value }}</span>
-                    </div>
+                    <img src="{{ asset('public/images/brand/BrandLogo.png') }}" alt="{{ $appName->value }}" class="img-fluid" style="height: 44px; width: auto; max-width: 240px; object-fit: contain;">
                 </div>
             </a>
 

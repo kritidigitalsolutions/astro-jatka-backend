@@ -4,8 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ ucfirst($professionTitle) }} Login</title>
-    <link rel="icon" href="/{{ $logo['value'] }}" type="image/x-icon">
+    <title>{{ ucfirst($professionTitle) }} Login - {{ ucfirst($appname) }}</title>
+    <link rel="shortcut icon" href="{{ asset('public/images/brand/favicon.png') }}" type="image/png">
+    <link rel="icon" href="{{ asset('public/favicon.ico') }}" type="image/x-icon">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta
@@ -19,14 +20,14 @@
         content="Ask an online {{ $professionTitle }} and get instant consultation on top Astrology portal. Accurate astrology predictions and solutions by India's best {{ $professionTitle }}s' team." />
     <meta name="twitter:title"
         content="Online Astrology Consultation, Ask an {{ ucfirst($professionTitle) }} - {{ ucfirst($appname) }}" />
-    <meta name="twitter:image" content="/public/storage/images/AdminLogo1707194841.png" />
+    <meta name="twitter:image" content="{{ asset('public/images/brand/PartnerLogo.png') }}" />
 
     <meta property="og:type" content="website" />
     <meta property="og:title"
         content="Online Astrology Consultation, Ask an {{ ucfirst($professionTitle) }} - {{ ucfirst($appname) }}" />
     <meta property="og:description"
         content="Ask an online {{ $professionTitle }} and get instant consultation on top Astrology portal. Accurate astrology predictions and solutions by India's best {{ $professionTitle }}s' team." />
-    <meta property="og:image" content="/public/storage/images/AdminLogo1707194841.png" />
+    <meta property="og:image" content="{{ asset('public/images/brand/PartnerLogo.png') }}" />
     <meta property="og:url" content="index.html" />
     <meta property="og:site_name" content="{{ ucfirst($appname) }}" />
 
@@ -126,7 +127,7 @@
                     <!-- Box Container -->
                     <div class="login-offer-bg">
                         <p class="text-white font-22 text-center font-weight-bold p-0 m-0 offertxt1"> <img
-                                src="{{ asset($logo->value) }}" alt="{{ $appName->value }}" class="img-fluid mb-2 mr-3"
+                                src="{{ asset($logo->value) }}" alt="{{ $appName->value }}" class="img-fluid mb-2 mr-3" style="border-radius:50%"
                                 width="60" height="60"> Give Consultation to Users</p>
                     </div>
                     <div class="bg-white p-4 shadow-sm" style="border: 1px solid #ddd;border-bottom-left-radius:10px;border-bottom-right-radius:10px">

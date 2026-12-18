@@ -245,7 +245,12 @@ class KundaliController extends Controller
 
     public function kundaliMatch(Request $request)
     {
-        return view('frontend.pages.kundali-matching', []);
+        $user = authcheck();
+        $savedMatches = Kundali::savedMatchPairsForUser($user ? (int) $user['id'] : null);
+
+        return view('frontend.pages.kundali-matching', [
+            'savedMatches' => $savedMatches,
+        ]);
     }
 
     public function kundaliMatchReport(Request $request)

@@ -606,7 +606,7 @@ $apikey = DB::table('systemflag')->where('name', 'googleMapApiKey')->first();
                         response.getAstrologer.data.forEach(function(astrologer) {
                             html += `
                             <div id="ATAAIOfferTile" class="psychic-card overflow-hidden expertOnline ask-guruji" data-astrologer-id="${astrologer.id}">
-                                <a href="${astrologer.slug ? '/astrologer-details/' + astrologer.slug : '#'}" class="text-decoration-none">
+                                <a href="${astrologer.slug ? '{{ url("/") }}/astrologer-details/' + astrologer.slug : '#'}" class="text-decoration-none">
                                     ${astrologer.is_boosted == 1 ? `
                                         <span class="must-try-badge font-10 position-absolute font-weight-semi text-center align-items-center justify-content-center text-white">Sponsored</span>
                                     ` : ''}
@@ -614,7 +614,7 @@ $apikey = DB::table('systemflag')->where('name', 'googleMapApiKey')->first();
                                         <li class="mr-3 position-relative psychic-presence status-online" data-status="online">
                                             <div class="psyich-img position-relative">
                                                 ${astrologer.profileImage ? `
-                                                    <img src="/${astrologer.profileImage}" width="85" height="85" style="border-radius:50%;" loading="lazy">
+                                                    <img src="{{ url('/') }}/${astrologer.profileImage}" width="85" height="85" style="border-radius:50%;" loading="lazy">
                                                 ` : `
                                                     <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}" width="85" height="85" style="border-radius:50%;">
                                                 `}
