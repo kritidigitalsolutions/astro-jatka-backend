@@ -490,12 +490,13 @@ function editMobileNumber() {
                     }
                 },
                 error: function (e) {
-                    toastr.error(e?.responseJSON?.message);
+                    toastr.error(e?.responseJSON?.message || e?.statusText || 'Login failed. Please try again.');
                 }
             });
         })
         .catch((error) => {
-            toastr.error(error?.responseJSON?.message);
+            console.error('Firebase Google login error:', error);
+            toastr.error(error?.message || error?.responseJSON?.message || 'Google login failed. Please try again.');
         });
     });
 </script>

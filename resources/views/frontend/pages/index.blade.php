@@ -1281,16 +1281,8 @@ return Str::startsWith($path, ['http://','https://']) ? $path : asset(ltrim($pat
 <script>
     // ─── Shared config ────────────────────────────────────────────────────────────
     var TOKEN = "{{ session('token') }}";
-    var IS_AUTH = {
-        {
-            authcheck() ? 'true' : 'false'
-        }
-    };
-    var IS_FREE = {
-        {
-            $isFreeAvailable ? 'true' : 'false'
-        }
-    };
+    var IS_AUTH = {{ authcheck() ? 'true' : 'false' }};
+    var IS_FREE = {{ $isFreeAvailable ? 'true' : 'false' }};
     var WALLET = "{{ authcheck() ? (authcheck()['totalWalletAmount'] ?? 0) : 0 }}";
     var NEXT_PAGE = "{{ $getAstrologer->nextPageUrl() ?? '' }}";
 
