@@ -178,12 +178,12 @@ class FCMService
                 } else {
                     $decoded = json_decode($response, true);
 
-                    // if ($httpCode !== 200) {
-                    //     Log::warning('FCM send failed', [
-                    //         'http_code' => $httpCode,
-                    //         'response' => $decoded,
-                    //     ]);
-                    // }
+                    if ($httpCode !== 200) {
+                        Log::warning('FCM send failed', [
+                            'http_code' => $httpCode,
+                            'response' => $decoded,
+                        ]);
+                    }
 
                     $allResponses[] = $decoded;
                 }
