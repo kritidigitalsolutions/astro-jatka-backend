@@ -65,59 +65,94 @@ class HoroscopeController extends Controller
             $selectRaw = 'horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code';
 
             // --- Today ---
-            $todayHoroscope = Horoscope::selectRaw($selectRaw)
-                ->where('zodiac', $signName)
-                ->where('date', $dt)
-                ->where('type', config('constants.DAILY_HORSCOPE'))
-                ->where('langcode', $langcode)
-                ->get();
-
-            if ($todayHoroscope->isEmpty() && $langcode !== 'en') {
-                $todayHoroscope = Horoscope::selectRaw($selectRaw)
+            $fetchToday = function (string $lc) use ($selectRaw, $signName, $dt) {
+                return Horoscope::selectRaw($selectRaw)
                     ->where('zodiac', $signName)
                     ->where('date', $dt)
                     ->where('type', config('constants.DAILY_HORSCOPE'))
-                    ->where('langcode', 'en')
+                    ->where('langcode', $lc)
+                    ->get();
+            };
+            $todayHoroscope = $fetchToday($langcode);
+            if ($todayHoroscope->isEmpty()) {
+                try {
+                    \App\Jobs\GenerateDailyHoroscopeJob::dispatchSync();
+                } catch (\Throwable $e) {
+                    \Log::warning('Auto daily horoscope generation failed: ' . $e->getMessage());
+                }
+                $todayHoroscope = $fetchToday($langcode);
+            }
+            if ($todayHoroscope->isEmpty() && $langcode !== 'en') {
+                $todayHoroscope = $fetchToday('en');
+            }
+            if ($todayHoroscope->isEmpty()) {
+                $todayHoroscope = Horoscope::selectRaw($selectRaw)
+                    ->where('zodiac', $signName)
+                    ->where('type', config('constants.DAILY_HORSCOPE'))
+                    ->orderBy('date', 'DESC')
+                    ->limit(1)
                     ->get();
             }
 
             // --- Weekly ---
-            $weeklyHoroScope = Horoscope::selectRaw($selectRaw)
-                ->where('zodiac', $signName)
-                ->where('start_date', '>=', $startOfWeekFormatted)
-                ->where('end_date', '<=', $endOfWeekFormatted)
-                ->where('type', config('constants.WEEKLY_HORSCOPE'))
-                ->where('langcode', $langcode)
-                ->get();
-
-            if ($weeklyHoroScope->isEmpty() && $langcode !== 'en') {
-                $weeklyHoroScope = Horoscope::selectRaw($selectRaw)
+            $fetchWeekly = function (string $lc) use ($selectRaw, $signName, $startOfWeekFormatted, $endOfWeekFormatted) {
+                return Horoscope::selectRaw($selectRaw)
                     ->where('zodiac', $signName)
                     ->where('start_date', '>=', $startOfWeekFormatted)
                     ->where('end_date', '<=', $endOfWeekFormatted)
                     ->where('type', config('constants.WEEKLY_HORSCOPE'))
-                    ->where('langcode', 'en')
+                    ->where('langcode', $lc)
+                    ->get();
+            };
+            $weeklyHoroScope = $fetchWeekly($langcode);
+            if ($weeklyHoroScope->isEmpty()) {
+                try {
+                    \App\Jobs\GenerateWeeklyHoroscopeJob::dispatchSync();
+                } catch (\Throwable $e) {
+                    \Log::warning('Auto weekly horoscope generation failed: ' . $e->getMessage());
+                }
+                $weeklyHoroScope = $fetchWeekly($langcode);
+            }
+            if ($weeklyHoroScope->isEmpty() && $langcode !== 'en') {
+                $weeklyHoroScope = $fetchWeekly('en');
+            }
+            if ($weeklyHoroScope->isEmpty()) {
+                $weeklyHoroScope = Horoscope::selectRaw($selectRaw)
+                    ->where('zodiac', $signName)
+                    ->where('type', config('constants.WEEKLY_HORSCOPE'))
+                    ->orderBy('start_date', 'DESC')
+                    ->limit(1)
                     ->get();
             }
 
             // --- Yearly ---
-            $yearlyHoroScope = Horoscope::selectRaw($selectRaw)
-                ->where('zodiac', $signName)
-                ->whereYear('date', $currentYear)
-                ->whereNotNull('month_range')
-                ->where('type', config('constants.YEARLY_HORSCOPE'))
-                ->where('langcode', $langcode)
-                ->get();
-
+            $fetchYearly = function (string $lc) use ($selectRaw, $signName, $currentYear) {
+                return Horoscope::selectRaw($selectRaw)
+                    ->where('zodiac', $signName)
+                    ->whereYear('date', $currentYear)
+                    ->whereNotNull('month_range')
+                    ->where('type', config('constants.YEARLY_HORSCOPE'))
+                    ->where('langcode', $lc)
+                    ->get();
+            };
+            $yearlyHoroScope = $fetchYearly($langcode);
+            if ($yearlyHoroScope->isEmpty()) {
+                try {
+                    \App\Jobs\GenerateYearlyHoroscopeJob::dispatchSync();
+                } catch (\Throwable $e) {
+                    \Log::warning('Auto yearly horoscope generation failed: ' . $e->getMessage());
+                }
+                $yearlyHoroScope = $fetchYearly($langcode);
+            }
             if ($yearlyHoroScope->isEmpty() && $langcode !== 'en') {
-                $startOfYearFormatted = "$currentYear-01-01";
-                $endOfYearFormatted = "$currentYear-12-31";
+                $yearlyHoroScope = $fetchYearly('en');
+            }
+            if ($yearlyHoroScope->isEmpty()) {
                 $yearlyHoroScope = Horoscope::selectRaw($selectRaw)
                     ->where('zodiac', $signName)
-                    ->where('start_date', '>=', $startOfYearFormatted)
-                    ->where('end_date', '<=', $endOfYearFormatted)
                     ->where('type', config('constants.YEARLY_HORSCOPE'))
-                    ->where('langcode', 'en')
+                    ->orderBy('date', 'DESC')
+                    ->limit(1)
                     ->get();
             }
 

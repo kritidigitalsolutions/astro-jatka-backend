@@ -38,12 +38,16 @@ class GenerateYearlyHoroscopeJob implements ShouldQueue
         $apiKey = $this->getApiKey();
         $currDate = date('Y-m-d');
 
-        // ── Guard: skip if this year's data already exists (1 COUNT query) ──
+        // ── Guard: skip if this year's data already exists for all 12 signs ──
         if (Horoscope::where('type', config('constants.YEARLY_HORSCOPE'))
                 ->whereYear('date', date('Y'))
-                ->exists()) {
+                ->distinct('zodiac')
+                ->count('zodiac') >= 12) {
             return;
         }
+        Horoscope::where('type', config('constants.YEARLY_HORSCOPE'))
+            ->whereYear('date', date('Y'))
+            ->delete();
 
         if (AstrologyApiService::isActive()) {
             $insertData = app(AstrologyApiService::class)->fetchHoroscopeBatch('yearly', self::ZODIAC_MAP, ['en', 'hi']);

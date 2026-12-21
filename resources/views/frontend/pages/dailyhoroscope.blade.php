@@ -201,11 +201,16 @@ $currentZodiac = $horoscope['vedicList']['todayHoroscope'][0]['zodiac'] ?? $horo
                             <div class="row horo-dashboard-row">
                                 <div class="col-lg-4 mb-4">
                                     <div class="horoscope-profile-card">
-                                        <img class="cursor-pointer zodiac-avatar-img" src="{{ Str::startsWith($signRcd[0]->image, ['http://','https://']) ? $signRcd[0]->image : '/' . $signRcd[0]->image }}" onerror="this.onerror=null;this.src='/build/assets/images/person.png';" alt="{{ $zodiac }}" onclick="openImage('{{ $signRcd[0]->image }}')" />
+                                        <img class="cursor-pointer zodiac-avatar-img" src="{{ Str::startsWith($signRcd[0]->image, ['http://','https://']) ? $signRcd[0]->image : asset($signRcd[0]->image) }}" onerror="this.onerror=null;this.src='{{ asset('build/assets/images/person.png') }}';" alt="{{ $zodiac }}" onclick="openImage('{{ $signRcd[0]->image }}')" />
                                         <h3 class="zodiac-name">Weekly {{ $zodiac }}</h3>
                                         <p class="zodiac-date-text"><i class="far fa-calendar-alt"></i> {{ $startDate }} to {{ $endDate }}</p>
 
+                                        @php
+                                            $weeklyLuckyNums = array_filter((array) json_decode($w['lucky_number'] ?? '[]', true), fn($v) => $v !== '' && $v !== null);
+                                        @endphp
+                                        @if(!empty($w['lucky_color']) || !empty($weeklyLuckyNums))
                                         <div class="lucky-pill-box">
+                                            @if(!empty($w['lucky_color']))
                                             <div class="lucky-pill-item">
                                                 <span class="lucky-icon">🎨</span>
                                                 <div class="lucky-text">
@@ -213,28 +218,37 @@ $currentZodiac = $horoscope['vedicList']['todayHoroscope'][0]['zodiac'] ?? $horo
                                                     <span class="val">{{ $w['lucky_color'] }}</span>
                                                 </div>
                                             </div>
+                                            @endif
+                                            @if(!empty($weeklyLuckyNums))
                                             <div class="lucky-pill-item">
                                                 <span class="lucky-icon">🔢</span>
                                                 <div class="lucky-text">
                                                     <span class="label">Lucky Number</span>
-                                                    <span class="val">{{ implode(', ', (array)json_decode($w['lucky_number'], true)) }}</span>
+                                                    <span class="val">{{ implode(', ', $weeklyLuckyNums) }}</span>
                                                 </div>
                                             </div>
+                                            @endif
                                         </div>
+                                        @endif
                                     </div>
                                 </div>
 
                                 <div class="col-lg-8">
                                     <div class="horoscope-details-main-card mb-4">
                                         <h4 class="section-title"><i class="fas fa-star-of-david"></i> Weekly Forecast</h4>
-                                        <p class="forecast-desc">{{ $w['bot_response'] }}</p>
+                                        <p class="forecast-desc">{!! nl2br(e($w['bot_response'])) !!}</p>
                                     </div>
 
+                                    @php
+                                        $weeklyRatingFields = ['health' => 'Health', 'career' => 'Career', 'finances' => 'Finances', 'relationship' => 'Relationship', 'travel' => 'Travel', 'family' => 'Family', 'friends' => 'Friends', 'status' => 'Status', 'physique' => 'Physique'];
+                                        $hasWeeklyRatings = collect(array_keys($weeklyRatingFields))->contains(fn($k) => !empty($w[$k]) && floatval($w[$k]) > 0);
+                                    @endphp
+                                    @if($hasWeeklyRatings)
                                     <div class="horoscope-insights-card">
                                         <h4 class="section-title"><i class="fas fa-chart-line"></i> Weekly Ratings & Energy</h4>
                                         <div class="row">
-                                            @foreach(['health' => 'Health', 'career' => 'Career', 'finances' => 'Finances', 'relationship' => 'Relationship', 'travel' => 'Travel', 'family' => 'Family', 'friends' => 'Friends', 'status' => 'Status', 'physique' => 'Physique'] as $key => $label)
-                                            @if(isset($w[$key]))
+                                            @foreach($weeklyRatingFields as $key => $label)
+                                            @if(isset($w[$key]) && floatval($w[$key]) > 0)
                                             @php $percent = $getPercent($w[$key]); @endphp
                                             <div class="col-md-6 insight-rating-item">
                                                 <div class="insight-rating-header">
@@ -261,6 +275,7 @@ $currentZodiac = $horoscope['vedicList']['todayHoroscope'][0]['zodiac'] ?? $horo
                                             @endforeach
                                         </div>
                                     </div>
+                                    @endif
                                 </div>
                             </div>
                             @else

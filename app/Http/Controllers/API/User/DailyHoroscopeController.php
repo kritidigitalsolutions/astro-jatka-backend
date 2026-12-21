@@ -48,6 +48,20 @@ class DailyHoroscopeController extends Controller
                 ->where('langcode', $langcode)
                 ->get();
 
+                if ($todayHoroscope->isEmpty()) {
+                    try {
+                        \App\Jobs\GenerateDailyHoroscopeJob::dispatchSync();
+                    } catch (\Throwable $e) {
+                        \Log::warning('API auto daily horoscope failed: ' . $e->getMessage());
+                    }
+                    $todayHoroscope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')
+                        ->where('zodiac', $signName)
+                        ->where('date', $dt)
+                        ->where('type', config('constants.DAILY_HORSCOPE'))
+                        ->where('langcode', $langcode)
+                        ->get();
+                }
+
                 if ($todayHoroscope->isEmpty() && $langcode !== 'en') {
                     $todayHoroscope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')
                         ->where('zodiac', $signName)
@@ -66,6 +80,20 @@ class DailyHoroscopeController extends Controller
                 ->where('langcode', $langcode)
                 ->get();
 
+                if ($weeklyHoroScope->isEmpty()) {
+                    try {
+                        \App\Jobs\GenerateWeeklyHoroscopeJob::dispatchSync();
+                    } catch (\Throwable $e) {
+                        \Log::warning('API auto weekly horoscope failed: ' . $e->getMessage());
+                    }
+                    $weeklyHoroScope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')
+                        ->where('zodiac', $signName)
+                        ->where('start_date', '>=', $startOfWeekFormatted)
+                        ->where('end_date', '<=', $endOfWeekFormatted)
+                        ->where('type', config('constants.WEEKLY_HORSCOPE'))
+                        ->where('langcode', $langcode)
+                        ->get();
+                }
 
                 if ($weeklyHoroScope->isEmpty() && $langcode !== 'en') {
                 $weeklyHoroScope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')
@@ -86,6 +114,20 @@ class DailyHoroscopeController extends Controller
                 ->where('langcode', $langcode)
                 ->get();
 
+                if ($yearlyHoroScope->isEmpty()) {
+                    try {
+                        \App\Jobs\GenerateYearlyHoroscopeJob::dispatchSync();
+                    } catch (\Throwable $e) {
+                        \Log::warning('API auto yearly horoscope failed: ' . $e->getMessage());
+                    }
+                    $yearlyHoroScope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')
+                        ->where('zodiac', $signName)
+                        ->whereYear('date', date('Y'))
+                        ->whereNotNull('month_range')
+                        ->where('type', config('constants.YEARLY_HORSCOPE'))
+                        ->where('langcode', $langcode)
+                        ->get();
+                }
 
                 if ($yearlyHoroScope->isEmpty() && $langcode !== 'en') {
                 $yearlyHoroScope = Horoscope::selectRaw('horoscopes.*, REPLACE(lucky_color_code, "#", "0xff") AS color_code')

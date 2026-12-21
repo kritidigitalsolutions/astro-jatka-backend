@@ -40,15 +40,21 @@ class GenerateWeeklyHoroscopeJob implements ShouldQueue
         $currDate = date('Y-m-d');
         $aDate = $this->getThisWeekDate();
 
-        // ── Guard: skip if this week's data already exists (1 COUNT query) ──
+        // ── Guard: skip if this week's data already exists for all 12 signs ──
         if (Horoscope::where('type', config('constants.WEEKLY_HORSCOPE'))
-                ->whereBetween('date', [$aDate['startdate'], $aDate['enddate']])
-                ->exists()) {
+                ->where('start_date', '>=', $aDate['startdate'])
+                ->where('end_date', '<=', $aDate['enddate'])
+                ->distinct('zodiac')
+                ->count('zodiac') >= 12) {
             return;
         }
+        Horoscope::where('type', config('constants.WEEKLY_HORSCOPE'))
+            ->where('start_date', '>=', $aDate['startdate'])
+            ->where('end_date', '<=', $aDate['enddate'])
+            ->delete();
 
         if (AstrologyApiService::isActive()) {
-            $insertData = app(AstrologyApiService::class)->fetchHoroscopeBatch('weekly', self::ZODIAC_MAP, ['en', 'hi'], $aDate);
+            $insertData = app(AstrologyApiService::class)->fetchHoroscopeBatch('weekly', self::ZODIAC_MAP, ['en', 'hi', 'kn'], $aDate);
             foreach (array_chunk($insertData, 50) as $chunk) {
                 Horoscope::insert($chunk);
             }

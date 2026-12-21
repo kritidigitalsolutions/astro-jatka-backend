@@ -39,15 +39,19 @@ class GenerateDailyHoroscopeJob implements ShouldQueue
         $currDate = date('d/m/Y');
         $dbDate = date('Y-m-d');
 
-        // ── Guard: skip if today's data already exists (1 COUNT query) ──
+        // ── Guard: skip if today's data already exists for all 12 signs ──
         if (Horoscope::where('type', config('constants.DAILY_HORSCOPE'))
                 ->whereDate('date', $dbDate)
-                ->exists()) {
+                ->distinct('zodiac')
+                ->count('zodiac') >= 12) {
             return;
         }
+        Horoscope::where('type', config('constants.DAILY_HORSCOPE'))
+            ->whereDate('date', $dbDate)
+            ->delete();
 
         if (AstrologyApiService::isActive()) {
-            $insertData = app(AstrologyApiService::class)->fetchHoroscopeBatch('daily', self::ZODIAC_MAP, ['en', 'hi']);
+            $insertData = app(AstrologyApiService::class)->fetchHoroscopeBatch('daily', self::ZODIAC_MAP, ['en', 'hi', 'kn']);
             foreach (array_chunk($insertData, 50) as $chunk) {
                 Horoscope::insert($chunk);
             }
