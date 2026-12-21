@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use App\Models\ProfileBoost;
 use App\Models\ProfileBoosted;
 use App\Models\UserModel\User;
@@ -642,28 +643,32 @@ class ChatRequestController extends Controller
                 $blankimg='/build/assets/images/person.png';
                 if ($userDeviceDetail && count($userDeviceDetail) > 0) {
 
+                    $astroImg = !empty($astrologer[0]->profileImage)
+                        ? (Str::startsWith($astrologer[0]->profileImage, ['http://', 'https://']) ? $astrologer[0]->profileImage : asset(ltrim($astrologer[0]->profileImage, '/')))
+                        : asset(ltrim($blankimg, '/'));
+
                     FCMService::send(
                     $userDeviceDetail,
                     [
-                          'title' => 'Congrats, your chat request accepted by ' . $astrologer[0]->name,
+                        'title' => 'Congrats, your chat request accepted by ' . $astrologer[0]->name,
                         'body' => [
-                            "astrologerId" => $chatRequest->astrologerId,
-                            "astrologerName" => $astrologer[0]->name,
+                            "astrologerId" => (int) $chatRequest->astrologerId,
+                            "astrologerName" => $astrologer[0]->name ?? 'Astrologer',
                             "notificationType" => 3,
-                            'chat_duration' => $chatRequest->chat_duration,
-                                "profile" => $astrologer[0]->profileImage?$astrologer[0]->profileImage:$blankimg,
-                            "token" => $chatRequest->token,
-                            "channelName" => $chatRequest->channelName,
-                            "receiverId" => $chatRequest->receiverId,
-                            "senderId" => $chatRequest->senderId,
+                            'chat_duration' => (int) $chatRequest->chat_duration,
+                            "profile" => $astroImg,
+                            "token" => $chatRequest->token ?? '',
+                            "channelName" => $chatRequest->channelName ?? '',
+                            "receiverId" => $chatRequest->receiverId ?? '',
+                            "senderId" => $chatRequest->senderId ?? '',
                             'description' => 'Your chat request has been accepted! Get ready to connect and engage in meaningful conversation',
-                            "firebaseChatId" => $chatRequest->chatId,
-                            'chatId' => $req->chatId,
-                            'charge' => $astrologer[0]->charge,
-                            'walletamount'=>$walletamount,
-                            'fcmToken' => $astrologer[0]->fcmToken,
-                            'subscription_id' => $astrologer[0]->subscription_id,
-                            'icon' => 'public/notification-icon/chat.png',
+                            "firebaseChatId" => $chatRequest->chatId ?: ($chatRequest->astrologerId . '_' . $chatRequest->userId),
+                            'chatId' => (int) $chatRequest->id,
+                            'charge' => $astrologer[0]->charge ?? 0,
+                            'walletamount' => $walletamount,
+                            'fcmToken' => $astrologer[0]->fcmToken ?? '',
+                            'subscription_id' => $astrologer[0]->subscription_id ?? '',
+                            'icon' => asset('public/notification-icon/chat.png'),
                         ],
                         'priority' => 'custom',
                     ]
