@@ -165,9 +165,19 @@ class AstroCacheService
             }
         }
 
-        $d1 = $data['charts']['D1'] ?? '';
+        $charts = $data['charts'] ?? [];
+        $d1 = $charts['D1'] ?? '';
         if (!is_string($d1) || !str_contains($d1, '<svg')) {
             return false;
+        }
+
+        foreach (['D9', 'chalit', 'sun', 'moon', 'kp_chalit'] as $requiredDiv) {
+            if (array_key_exists($requiredDiv, $charts)) {
+                $svg = $charts[$requiredDiv];
+                if (!is_string($svg) || !str_contains($svg, '<svg')) {
+                    return false;
+                }
+            }
         }
 
         return self::isHealthyResponse($data);

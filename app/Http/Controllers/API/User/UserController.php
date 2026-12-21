@@ -568,52 +568,7 @@ dd('hello');
                     'recordList' => $id,
                 ], 401);
             } else {
-                if ($req->userDeviceDetails) {
-
-                    if($req->contactNo){
-                        $userDeviceDetail = DB::table('user_device_details')
-                            ->join('users', 'users.id', '=', 'user_device_details.userId')
-                            ->where('users.contactNo', '=', $req->contactNo)
-                            ->select('user_device_details.*')
-                            ->get();
-                    }
-
-                    if($req->email){
-                        $userDeviceDetail = DB::table('user_device_details')
-                            ->join('users', 'users.id', '=', 'user_device_details.userId')
-                            ->where('users.email', '=', $req->email)
-                            ->select('user_device_details.*')
-                            ->get();
-                    }
-
-                    if ($userDeviceDetail->isEmpty()) {
-                        $userDeviceDetail = UserDeviceDetail::create([
-                            'userId' => $id[0]->id,
-                            'appId' => $req->userDeviceDetails['appId'],
-                            'deviceId' => $req->userDeviceDetails['deviceId'],
-                            'fcmToken' => $req->userDeviceDetails['fcmToken'],
-                            'deviceLocation' => $req->userDeviceDetails['deviceLocation'],
-                            'deviceManufacturer' => $req->userDeviceDetails['deviceManufacturer'],
-                            'deviceModel' => $req->userDeviceDetails['deviceModel'],
-                            'appVersion' => $req->userDeviceDetails['appVersion'],
-                            'subscription_id' => $req->userDeviceDetails['subscription_id'],
-                        ]);
-                    } else {
-                        $userDeviceDetail = UserDeviceDetail::find($userDeviceDetail[0]->id);
-                        if ($userDeviceDetail) {
-                            $userDeviceDetail->appId = $req->userDeviceDetails['appId'];
-                            $userDeviceDetail->deviceId = $req->userDeviceDetails['deviceId'];
-                            $userDeviceDetail->fcmToken = $req->userDeviceDetails['fcmToken'];
-                            $userDeviceDetail->deviceLocation = $req->userDeviceDetails['deviceLocation'];
-                            $userDeviceDetail->deviceManufacturer = $req->userDeviceDetails['deviceManufacturer'];
-                            $userDeviceDetail->deviceModel = $req->userDeviceDetails['deviceModel'];
-                            $userDeviceDetail->appVersion = $req->userDeviceDetails['appVersion'];
-                            $userDeviceDetail->subscription_id = $req->userDeviceDetails['subscription_id'];
-                            $userDeviceDetail->updated_at = Carbon::now()->timestamp;
-                            $userDeviceDetail->update();
-                        }
-                    }
-                }
+                UserDeviceDetail::syncFromRequest((int) $id[0]->id, $req);
             }
 
             // ✅ Get default call time from systemflag table
@@ -1163,7 +1118,6 @@ dd('hello');
 
             $validator = Validator::make($data, [
                 'userId' => 'required',
-                'deviceId' => 'required',
             ]);
 
             if ($validator->fails()) {
@@ -1173,14 +1127,15 @@ dd('hello');
             $userDeviceDetail = UserDeviceDetail::where('userId', $req->userId)->first();
 
             if ($userDeviceDetail) {
-                $userDeviceDetail->appId = $req->appId ?? $userDeviceDetail->appId;
-                $userDeviceDetail->fcmToken = $req->fcmToken ?? $userDeviceDetail->fcmToken;
-                $userDeviceDetail->deviceLocation = $req->deviceLocation ?? $userDeviceDetail->deviceLocation;
-                $userDeviceDetail->deviceManufacturer = $req->deviceManufacturer ?? $userDeviceDetail->deviceManufacturer;
-                $userDeviceDetail->deviceModel = $req->deviceModel ?? $userDeviceDetail->deviceModel;
-                $userDeviceDetail->appVersion = $req->appVersion ?? $userDeviceDetail->appVersion;
-                $userDeviceDetail->subscription_id = $req->subscription_id ?? $userDeviceDetail->subscription_id;
-                $userDeviceDetail->subscription_id_web = $req->subscription_id_web ?? $userDeviceDetail->subscription_id_web;
+                $userDeviceDetail->appId = $req->appId ?: $userDeviceDetail->appId;
+                $userDeviceDetail->deviceId = $req->deviceId ?: $userDeviceDetail->deviceId;
+                $userDeviceDetail->fcmToken = $req->fcmToken ?: $userDeviceDetail->fcmToken;
+                $userDeviceDetail->deviceLocation = $req->deviceLocation ?: $userDeviceDetail->deviceLocation;
+                $userDeviceDetail->deviceManufacturer = $req->deviceManufacturer ?: $userDeviceDetail->deviceManufacturer;
+                $userDeviceDetail->deviceModel = $req->deviceModel ?: $userDeviceDetail->deviceModel;
+                $userDeviceDetail->appVersion = $req->appVersion ?: $userDeviceDetail->appVersion;
+                $userDeviceDetail->subscription_id = $req->subscription_id ?: $userDeviceDetail->subscription_id;
+                $userDeviceDetail->subscription_id_web = $req->subscription_id_web ?: $userDeviceDetail->subscription_id_web;
                 $userDeviceDetail->updated_at = Carbon::now();
                 $userDeviceDetail->update();
                 $message = 'Device details updated successfully';
@@ -1188,14 +1143,14 @@ dd('hello');
                 $userDeviceDetail = UserDeviceDetail::create([
                     'userId' => $req->userId,
                     'appId' => $req->appId ?? 1,
-                    'deviceId' => $req->deviceId,
-                    'fcmToken' => $req->fcmToken,
+                    'deviceId' => $req->deviceId ?: ('device-' . $req->userId),
+                    'fcmToken' => $req->fcmToken ?: null,
                     'deviceLocation' => $req->deviceLocation,
                     'deviceManufacturer' => $req->deviceManufacturer,
                     'deviceModel' => $req->deviceModel,
                     'appVersion' => $req->appVersion,
-                    'subscription_id' => $req->subscription_id,
-                    'subscription_id_web' => $req->subscription_id_web,
+                    'subscription_id' => $req->subscription_id ?: null,
+                    'subscription_id_web' => $req->subscription_id_web ?: null,
                 ]);
                 $message = 'Device details added successfully';
             }

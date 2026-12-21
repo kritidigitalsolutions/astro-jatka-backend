@@ -83,7 +83,7 @@
 
                                     <div id="price-div" class="playerlist-control-bottom-right-price position-absolute">
                                         <a href="javascript:void(0)" data-toggle="modal"
-                                            @if (!authcheck()) data-toggle="modal" data-target="#loginSignUp"  @else data-target="#CallChatConnect" @endif>
+                                            @if (!authcheck()) data-target="#loginSignUp" @else onclick="openLiveWaitlistModal();" data-target="#waitlist" @endif>
                                             <div class="py-3 text-center position-relative">
                                                 <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/astroway/images/livestream/ls_telephone.png') }}"
                                                     class="position-absolute" width="55" height="52">
@@ -850,6 +850,134 @@
 
             if (Object.keys(remoteUsers).length === 0) {
                 handleBroadcastEnd();
+            }
+        }
+
+        // Live Waitlist helpers
+        var liveWaitlistChannel = "{{ $liveAstrologer->channelName }}";
+        var liveAstroId = "{{ $liveAstrologer->astrologerId }}";
+        var liveUserId = "{{ authcheck()['id'] ?? '' }}";
+        var liveUserName = @json(authcheck()['name'] ?? 'User');
+        var liveUserProfile = @json(authcheck()['profile'] ?? '');
+        var currentWaitlistEntryId = null;
+
+        function openLiveWaitlistModal() {
+            loadWaitlist();
+            $('#waitlist').modal('show');
+        }
+
+        function loadWaitlist() {
+            $.ajax({
+                url: "{{ url('/api/waitlist/get') }}",
+                type: 'POST',
+                data: { channelName: liveWaitlistChannel },
+                success: function(res) {
+                    var list = (res && Array.isArray(res.recordList)) ? res.recordList : [];
+                    var itemsHtml = '';
+                    var roomHtml = '';
+                    currentWaitlistEntryId = null;
+
+                    list.forEach(function(item, idx) {
+                        var isMe = String(item.userId) === String(liveUserId);
+                        if (isMe) {
+                            currentWaitlistEntryId = item.id;
+                        }
+                        var avatar = item.profile || "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
+                        var row = `
+                            <div class="d-flex align-items-center justify-content-between py-2 px-3 border-bottom">
+                                <div class="d-flex align-items-center">
+                                    <img src="${avatar}" class="rounded-circle mr-2" width="36" height="36" style="object-fit:cover;" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';">
+                                    <div>
+                                        <div class="font-weight-bold font-14">${item.userName || 'User'} ${isMe ? '(You)' : ''}</div>
+                                        <small class="text-muted">${item.requestType || 'Audio'} • ${item.status || 'Pending'}</small>
+                                    </div>
+                                </div>
+                                <span class="badge badge-warning">#${idx + 1}</span>
+                            </div>`;
+                        if ((item.status || '').toLowerCase() === 'active') {
+                            roomHtml += row;
+                        } else {
+                            itemsHtml += row;
+                        }
+                    });
+
+                    $('#room-item').html(roomHtml || '<p class="text-muted small text-center py-2 mb-0">No active call in room</p>');
+                    $('#waitlist-items').html(itemsHtml || '<p class="text-muted small text-center py-2 mb-0">Waitlist is empty</p>');
+
+                    var mins = Math.max(0, list.length * 5);
+                    $('#waiting-time').text((mins < 10 ? '0' : '') + mins + ':00');
+
+                    if (currentWaitlistEntryId) {
+                        $('#Waitlist-join-wait').addClass('d-none');
+                        $('#Waitlist-exit-wait').removeClass('d-none');
+                    } else {
+                        $('#Waitlist-join-wait').removeClass('d-none');
+                        $('#Waitlist-exit-wait').addClass('d-none');
+                    }
+                }
+            });
+        }
+
+        function joinwaitlist(mode) {
+            if (!liveUserId) {
+                $('#waitlist').modal('hide');
+                $('#loginSignUp').modal('show');
+                return;
+            }
+            $.ajax({
+                url: "{{ url('/api/waitlist/add') }}",
+                type: 'POST',
+                data: {
+                    userId: liveUserId,
+                    userName: liveUserName,
+                    profile: liveUserProfile,
+                    astrologerId: liveAstroId,
+                    channelName: liveWaitlistChannel,
+                    requestType: mode == 1 ? 'Video' : 'Audio',
+                    time: '5',
+                    status: 'Pending'
+                },
+                success: function(res) {
+                    if (res && res.status == 200) {
+                        toastr.success('Joined waitlist successfully');
+                        loadWaitlist();
+                    } else {
+                        toastr.error((res && res.message) ? res.message : 'Unable to join waitlist');
+                    }
+                },
+                error: function() {
+                    toastr.error('Failed to join waitlist');
+                }
+            });
+        }
+
+        function LeaveWaitlistConfirm() {
+            $('#waitlist').modal('hide');
+            $('#ModelleaveQueue').modal('show');
+        }
+
+        function LeaveWaitlist() {
+            $.ajax({
+                url: "{{ url('/api/waitlist/delete') }}",
+                type: 'POST',
+                data: {
+                    id: currentWaitlistEntryId,
+                    userId: liveUserId,
+                    channelName: liveWaitlistChannel
+                },
+                success: function() {
+                    $('#ModelleaveQueue').modal('hide');
+                    toastr.info('Exited waitlist');
+                    loadWaitlist();
+                }
+            });
+        }
+
+        function LeaveAudioCall(endSession, silent) {
+            $('#connectPopup').modal('hide');
+            $('#endSessionConfirm').modal('hide');
+            if (endSession && currentWaitlistEntryId) {
+                LeaveWaitlist();
             }
         }
     </script>

@@ -465,49 +465,7 @@ class AstrologerController extends Controller
                     ], 401);
                 }
 
-                if ($req->userDeviceDetails) {
-                    if ($req->contactNo) {
-                        $userDeviceDetail = DB::table('user_device_details')
-                            ->join('users', 'users.id', '=', 'user_device_details.userId')
-                            ->where('users.contactNo', $req->contactNo)
-                            ->select('user_device_details.*')
-                            ->get();
-                    } elseif ($req->email) {
-                        $userDeviceDetail = DB::table('user_device_details')
-                            ->join('users', 'users.id', '=', 'user_device_details.userId')
-                            ->where('users.email', $req->email)
-                            ->select('user_device_details.*')
-                            ->get();
-                    }
-
-                    if ($userDeviceDetail && count($userDeviceDetail) == 0) {
-                        $userDeviceDetail = UserDeviceDetail::create([
-                            'userId' => $astrologer[0]->userId,
-                            'appId' => $req->userDeviceDetails['appId'],
-                            'deviceId' => $req->userDeviceDetails['deviceId'],
-                            'fcmToken' => $req->userDeviceDetails['fcmToken'],
-                            'deviceLocation' => $req->userDeviceDetails['deviceLocation'],
-                            'deviceManufacturer' => $req->userDeviceDetails['deviceManufacturer'],
-                            'deviceModel' => $req->userDeviceDetails['deviceModel'],
-                            'appVersion' => $req->userDeviceDetails['appVersion'],
-                            'subscription_id' => $req->userDeviceDetails['subscription_id'],
-                        ]);
-                    } else {
-                        $device = UserDeviceDetail::find($userDeviceDetail[0]->id);
-                        if ($device) {
-                            $device->appId = $req->userDeviceDetails['appId'];
-                            $device->deviceId = $req->userDeviceDetails['deviceId'];
-                            $device->fcmToken = $req->userDeviceDetails['fcmToken'];
-                            $device->deviceLocation = $req->userDeviceDetails['deviceLocation'];
-                            $device->deviceManufacturer = $req->userDeviceDetails['deviceManufacturer'];
-                            $device->deviceModel = $req->userDeviceDetails['deviceModel'];
-                            $device->appVersion = $req->userDeviceDetails['appVersion'];
-                            $device->subscription_id = $req->userDeviceDetails['subscription_id'];
-                            $device->updated_at = Carbon::now()->timestamp;
-                            $device->update();
-                        }
-                    }
-                }
+                UserDeviceDetail::syncFromRequest((int) $astrologer[0]->userId, $req);
 
                 $documents = AstrologerDocument::query()->get();
                 $documentMap = [];

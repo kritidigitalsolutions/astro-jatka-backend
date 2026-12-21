@@ -142,11 +142,44 @@ class AstrologyApiService
             $chartId = $this->mapChartId($div);
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
-        $pool = $this->runChunkedPool($specs, 5);
+        $pool = $this->runChunkedPool($specs, 4);
         $charts = [];
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), (string) $div);
         }
+        return $this->retryMissingCharts($charts, $payload, $lang);
+    }
+
+    /**
+     * Retry any individual divisional chart SVGs that failed inside a large parallel pool.
+     */
+    private function retryMissingCharts(array $charts, array $payload, string $lang): array
+    {
+        $missing = [];
+        foreach ($charts as $div => $svg) {
+            if (!is_string($svg) || !str_contains($svg, '<svg')) {
+                $missing[] = (string) $div;
+            }
+        }
+        if (empty($missing)) {
+            return $charts;
+        }
+
+        // Wait briefly for AstrologyAPI burst window to recover, then fetch missing charts gently
+        sleep(2);
+        foreach ($missing as $idx => $div) {
+            if ($idx > 0) {
+                usleep(250000);
+            }
+            $res = $this->request("horo_chart_image/" . $this->mapChartId($div), $payload, $lang);
+            if ($res instanceof Response && $res->successful()) {
+                $retried = $this->extractSvg($res->body(), $div);
+                if (str_contains($retried, '<svg')) {
+                    $charts[$div] = $retried;
+                }
+            }
+        }
+
         return $charts;
     }
 
@@ -312,7 +345,7 @@ class AstrologyApiService
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
 
-        $pool = $this->runChunkedPool($specs, 5);
+        $pool = $this->runChunkedPool($specs, 4);
 
         $rawPlanets = $this->poolJson($pool, 'planets');
         $rawPanchang = $this->poolJson($pool, 'panchang');
@@ -323,6 +356,7 @@ class AstrologyApiService
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), $div);
         }
+        $charts = $this->retryMissingCharts($charts, $payload, $lang);
 
         $ashBundle = $this->formatAshtakvarga(
             $this->poolJson($pool, 'sarv'),
@@ -1281,7 +1315,7 @@ class AstrologyApiService
     /**
      * Execute keyed endpoint specs in rate-limit-safe chunks with parallel 429 & transient connect retry.
      */
-    private function runChunkedPool(array $specs, int $chunkSize = 5): array
+    private function runChunkedPool(array $specs, int $chunkSize = 4): array
     {
         $results = [];
         $keys = array_keys($specs);
@@ -1297,7 +1331,7 @@ class AstrologyApiService
 
         foreach (array_chunk($keys, $chunkSize) as $chunkIdx => $chunkKeys) {
             if ($chunkIdx > 0) {
-                usleep(250000);
+                usleep(350000);
             }
 
             $pool = Http::pool(function (Pool $p) use ($chunkKeys, $specs) {

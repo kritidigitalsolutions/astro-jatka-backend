@@ -297,7 +297,7 @@ Route::post('KundaliMatching/report', [KundaliMatchingController::class, 'getMat
 Route::post('getKundaliReportById', [KundaliController::class, 'getKundaliReportById'])->name('api.getKundaliReportById');
 
 //Language
-Route::post('getLanguage', [LanguageController::class, 'getLanguages']);
+Route::match(['get', 'post'], 'getLanguage', [LanguageController::class, 'getLanguages']);
 
 //review
 Route::post('userReview/add', [UserReviewController::class, 'addUserReview'])->name('api.addUserReview');
@@ -434,7 +434,7 @@ Route::post('waitlist/updateStatus', [WaitListController::class, 'editWaitList']
 //systemflag
 Route::post('getSystemFlag', [SystemFlagController::class, 'getSystemFlag']);
 Route::post('getSubCategory', [SystemFlagController::class, 'getSubCategory']);
-Route::post('getAppLanguage', [SystemFlagController::class, 'getAppLanguage']);
+Route::match(['get', 'post'], 'getAppLanguage', [SystemFlagController::class, 'getAppLanguage']);
 //report
 
 Route::post('getCallHistoryReport', [ReportController::class, 'getCallHistory']);

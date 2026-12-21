@@ -142,61 +142,60 @@ class ChatRequestController extends Controller
 
 
 
+            $astroRecord = DB::table('astrologers')->where('id', '=', $req->astrologerId)->first();
             $userDeviceDetail = DB::table('user_device_details as device')
                 ->JOIN('astrologers', 'astrologers.userId', '=', 'device.userId')
                 ->WHERE('astrologers.id', '=', $req->astrologerId)
                 ->SELECT('device.*', 'astrologers.userId as astrologerUserId', 'astrologers.name')
                 ->get();
 
-            $user = DB::table('users')->where('id', '=', $id)->select('name','id','profile')->get();
+            $senderUser = DB::table('users')->where('id', '=', $id)->select('name', 'id', 'profile')->first();
+            $senderName = ($senderUser && !empty($senderUser->name)) ? $senderUser->name : 'User';
+            $astroName = ($astroRecord && !empty($astroRecord->name)) ? $astroRecord->name : 'Astrologer';
+            $astroTargetUserId = $astroRecord ? $astroRecord->userId : null;
+            $blankimg = '/build/assets/images/person.png';
 
-
-            // 	$chatRequest=ChatRequest::latest()->first();
-            // 	dd($chatRequest);
-            	$astroUserId = DB::table('astrologers')->where('id', '=', $chatRequest->astrologerId)->select('userId')->first();
             if ($userDeviceDetail && count($userDeviceDetail) > 0) {
-
-			$blankimg='/build/assets/images/person.png';
-			    FCMService::send(
+                FCMService::send(
                     $userDeviceDetail,
                     [
-                            'title' => 'Chat Request',
-                            'body' => [
-                                'description' => 'Hey ' . $userDeviceDetail[0]->name . ', you received a chat request from ' . $user[0]->name,
-                                'notificationType' => 8,
-                                'icon' => asset('public/notification-icon/chat.png'),
-                                //  "token" => $chatRequest->token,
-                                 "userName" => $user[0]->name,
-                                 "profile" => $user[0]->profile ? asset($user[0]->profile) : asset($blankimg),
-                                  "userId" => $chatRequest->userId,
-                                  "astroUserId" => $astroUserId->userId,
-                                  "astrologerId" => $chatRequest->astrologerId,
-                                "channelName" => $chatRequest->channelName,
-                                'chat_duration' => $chatRequest->chat_duration,
-                                "receiverId" => $chatRequest->receiverId,
-                                "senderId" => $chatRequest->senderId,
-                                'chatId' => $chatRequest->id,
-                                'fcmToken' => $userDeviceDetail[0]->fcmToken,
-                                'subscription_id' => $userDeviceDetail[0]->subscription_id,
-                                 'sound' => 'app_sound'
-                            ],
-                            'priority' => 'custom',
+                        'title' => 'Chat Request',
+                        'body' => [
+                            'description' => 'Hey ' . $astroName . ', you received a chat request from ' . $senderName,
+                            'notificationType' => 8,
+                            'icon' => asset('public/notification-icon/chat.png'),
+                            'userName' => $senderName,
+                            'profile' => ($senderUser && $senderUser->profile) ? asset($senderUser->profile) : asset($blankimg),
+                            'userId' => $chatRequest->userId,
+                            'astroUserId' => $astroTargetUserId,
+                            'astrologerId' => $chatRequest->astrologerId,
+                            'channelName' => $chatRequest->channelName,
+                            'chat_duration' => $chatRequest->chat_duration,
+                            'receiverId' => $chatRequest->receiverId,
+                            'senderId' => $chatRequest->senderId,
+                            'chatId' => $chatRequest->id,
+                            'fcmToken' => $userDeviceDetail[0]->fcmToken,
+                            'subscription_id' => $userDeviceDetail[0]->subscription_id,
+                            'sound' => 'app_sound',
+                        ],
+                        'priority' => 'custom',
                     ]
                 );
+            }
 
-                $notification = array(
-                    'userId' => $userDeviceDetail[0]->astrologerUserId,
-                    'title' => 'Hey '.$userDeviceDetail[0]->name.', you received a chat request from ' . $user[0]->name,
+            if ($astroTargetUserId) {
+                DB::table('user_notifications')->insert([
+                    'userId' => $astroTargetUserId,
+                    'title' => 'Hey ' . $astroName . ', you received a chat request from ' . $senderName,
                     'description' => '',
                     'notificationId' => null,
-                    'createdBy' => $userDeviceDetail[0]->astrologerUserId,
-                    'modifiedBy' => $userDeviceDetail[0]->astrologerUserId,
+                    'createdBy' => $astroTargetUserId,
+                    'modifiedBy' => $astroTargetUserId,
                     'notification_type' => 8,
-					'chatRequestId' => $chatRequest->id,
+                    'chatRequestId' => $chatRequest->id,
                     'created_at' => Carbon::now(),
                     'updated_at' => Carbon::now(),
-                );
-                DB::table('user_notifications')->insert($notification);
+                ]);
             }
             return response()->json([
                 'message' => 'Chat Request add successfully',

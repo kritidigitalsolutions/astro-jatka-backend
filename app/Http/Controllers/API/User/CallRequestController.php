@@ -313,71 +313,64 @@ public function addCallRequest(Request $req)
             }
 
 
-            $blankimg='/build/assets/images/person.png';
+            $blankimg = '/build/assets/images/person.png';
 
+            $userRow = DB::table('users')->where('users.id', '=', $id)
+                ->leftJoin('user_device_details', 'user_device_details.userId', 'users.id')
+                ->select('users.id', 'users.name', 'users.profile', 'user_device_details.fcmToken')
+                ->first();
+            $senderName = ($userRow && !empty($userRow->name)) ? $userRow->name : 'User';
+            $senderProfile = ($userRow && !empty($userRow->profile)) ? $userRow->profile : $blankimg;
+            $senderFcm = $userRow ? $userRow->fcmToken : null;
 
-			//$user = DB::table('users')->where('id', '=', $id)->select('name')->get();
-			 $user = DB::table('users')->where('users.id', '=', $id)
-            ->join('user_device_details', 'user_device_details.userId', 'users.id')
-            ->select('users.id','users.name','users.profile','user_device_details.fcmToken')
-            ->get();
+            $callrequestdata = CallRequest::latest()->first();
 
-
-
-			  $callrequestdata=CallRequest::latest()->first();
+            $astroRecord = DB::table('astrologers')->where('id', '=', $req->astrologerId)->first();
+            $astroName = ($astroRecord && !empty($astroRecord->name)) ? $astroRecord->name : 'Astrologer';
+            $astroTargetUserId = $astroRecord ? $astroRecord->userId : null;
 
             $userDeviceDetail = DB::table('user_device_details')
-            ->JOIN('astrologers', 'astrologers.userId', '=', 'user_device_details.userId')
-            ->WHERE('astrologers.id', '=', $req->astrologerId)
-            ->SELECT('user_device_details.*','astrologers.userId as astrologerUserId', 'astrologers.name')
-            ->get();
-
-
-
-            $astrologer = DB::Table('astrologers')
-                ->leftjoin('user_device_details', 'user_device_details.userId', 'astrologers.userId')
-                ->where('astrologers.id', '=', $callrequestdata->astrologerId)
-                ->select('astrologers.name', 'astrologers.profileImage', 'user_device_details.fcmToken')
+                ->JOIN('astrologers', 'astrologers.userId', '=', 'user_device_details.userId')
+                ->WHERE('astrologers.id', '=', $req->astrologerId)
+                ->SELECT('user_device_details.*', 'astrologers.userId as astrologerUserId', 'astrologers.name')
                 ->get();
-
-
 
             if ($userDeviceDetail && count($userDeviceDetail) > 0) {
                 FCMService::send(
                     $userDeviceDetail,
                     [
-                        'title' => 'Hey '.$userDeviceDetail[0]->name.', you received a '.$call.' request from ' . $user[0]->name,
-						'body' => [
-                            "notificationType" => 2,
-                            "id" => $user[0]->id,
-                            "name" => $user[0]->name?$user[0]->name:'User',
-                            "profile" => $user[0]->profile ? $user[0]->profile:$blankimg,
-                            "token" => $callrequestdata->token,
-                            "callId" => $callrequestdata->id,
-                            "call_type" => $callrequestdata->call_type,
-                            "call_duration" => $req['call_duration'],
-                            'fcmToken' => $user[0]->fcmToken,
-                            'description' => 'Hey '.$userDeviceDetail[0]->name.', you received a '.$call.' request from ' . $user[0]->name,
+                        'title' => 'Hey ' . $astroName . ', you received a ' . $call . ' request from ' . $senderName,
+                        'body' => [
+                            'notificationType' => 2,
+                            'id' => $userRow ? $userRow->id : $id,
+                            'name' => $senderName,
+                            'profile' => $senderProfile,
+                            'token' => $callrequestdata->token,
+                            'callId' => $callrequestdata->id,
+                            'call_type' => $callrequestdata->call_type,
+                            'call_duration' => $req['call_duration'],
+                            'fcmToken' => $senderFcm,
+                            'description' => 'Hey ' . $astroName . ', you received a ' . $call . ' request from ' . $senderName,
                             'icon' => asset('public/notification-icon/telephone-call.png'),
-                            'call_method'=>$call_method??'agora',
+                            'call_method' => $call_method ?? 'agora',
                         ],
                     ]
                 );
+            }
 
-
-				 $notification = array(
-                    'userId' => $userDeviceDetail[0]->astrologerUserId,
-                    'title' => 'Receive '.ucwords($call).'  ',
-                    'description' => 'Hey '.$userDeviceDetail[0]->name.', you received '.$call.' request from ' . $user[0]->name,
+            if ($astroTargetUserId) {
+                DB::table('user_notifications')->insert([
+                    'userId' => $astroTargetUserId,
+                    'title' => 'Receive ' . ucwords($call) . '  ',
+                    'description' => 'Hey ' . $astroName . ', you received ' . $call . ' request from ' . $senderName,
                     'notificationId' => null,
-                    'createdBy' => $userDeviceDetail[0]->astrologerUserId,
-                    'modifiedBy' => $userDeviceDetail[0]->astrologerUserId,
+                    'createdBy' => $astroTargetUserId,
+                    'modifiedBy' => $astroTargetUserId,
                     'notification_type' => 1,
-					 'callRequestId' => $callrequestdata->id,
-                     'created_at' => Carbon::now(),
+                    'callRequestId' => $callrequestdata->id,
+                    'created_at' => Carbon::now(),
                     'updated_at' => Carbon::now(),
-                );
-                DB::table('user_notifications')->insert($notification);
+                ]);
             }
 
             return response()->json([

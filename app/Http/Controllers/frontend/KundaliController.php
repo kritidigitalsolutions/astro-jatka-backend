@@ -308,8 +308,14 @@ class KundaliController extends Controller
         $hasValidPlanetKeys = isset($firstPlanet['response'][0]['verbal_location'])
             && isset($cachedReport['antarDasha']['response']['antardasha_order']);
         $firstHousePred = (string) ($cachedReport['personal']['response'][0]['personalised_prediction'] ?? '');
+        $cachedCharts = is_array($cachedReport['charts'] ?? null) ? $cachedReport['charts'] : [];
+        $hasHealthyCharts = !array_key_exists('moon', $cachedCharts) || str_contains((string) $cachedCharts['moon'], '<svg');
+        if ($hasHealthyCharts && array_key_exists('kp_chalit', $cachedCharts)) {
+            $hasHealthyCharts = str_contains((string) $cachedCharts['kp_chalit'], '<svg');
+        }
         $hasAvakhadaAndKp = !empty($cachedReport['planet']['response']['avakhada'])
             && !empty($cachedReport['kpPlanets']['response'])
+            && $hasHealthyCharts
             && $firstHousePred !== ''
             && !str_starts_with($firstHousePred, 'Planets in House 1:')
             && !str_starts_with($firstHousePred, 'House 1 has no');
