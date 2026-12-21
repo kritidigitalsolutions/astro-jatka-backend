@@ -1201,6 +1201,10 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
             // Generate a unique ID for the message
             const messageId = chatRef.doc().id;
 
+            const mobileReplyText = replyData
+                ? (replyData.message || (replyData.attachment ? (isImage(replyData.attachment) ? 'Photo' : 'Attachment') : null))
+                : null;
+
             return chatRef.doc(messageId).set({
                     id: null,
                     createdAt: timestamp,
@@ -1217,6 +1221,7 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                     userId2: receiverId,
                     message: message,
                     attachementPath: attachementPath, // Pass attachementPath to the message object
+                    replymsg: mobileReplyText,
                     replyToId: replyData ? replyData.id : null,
                     replyToSender: replyData ? replyData.senderName : null,
                     replyToSenderId: replyData ? String(replyData.senderId) : null,
@@ -1415,7 +1420,15 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
             const nested = (message.replyTo && typeof message.replyTo === 'object')
                 ? message.replyTo
                 : ((message.reply && typeof message.reply === 'object') ? message.reply : null);
-            const quotedMsg = message.replyToMessage ?? message.replyMessage ?? message.replyMsg ?? message.quotedMessage ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const rawQuotedMsg = message.replyToMessage
+                ?? message.replyMessage
+                ?? message.replyMsg
+                ?? message.replymsg
+                ?? message.quotedMessage
+                ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const quotedMsg = (rawQuotedMsg !== null && rawQuotedMsg !== undefined && String(rawQuotedMsg).trim() !== '')
+                ? String(rawQuotedMsg)
+                : '';
             const quotedAtt = message.replyToAttachment ?? message.replyAttachment ?? message.replyAttachementPath ?? (nested ? (nested.attachment ?? nested.attachementPath ?? null) : null);
             const quotedId = message.replyToId ?? message.replyMessageId ?? message.replyId ?? (nested ? (nested.id ?? nested.messageId ?? null) : null);
             const quotedSender = message.replyToSender ?? message.replySender ?? message.replySenderName ?? (nested ? (nested.senderName ?? nested.sender ?? null) : null);
@@ -1423,8 +1436,8 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
             if (!quotedMsg && !quotedAtt && !quotedId) return null;
             return {
                 id: quotedId || '',
-                senderName: quotedSender || 'Message',
-                message: quotedMsg || '',
+                senderName: quotedSender || 'Reply',
+                message: quotedMsg,
                 attachment: quotedAtt || '',
             };
         }

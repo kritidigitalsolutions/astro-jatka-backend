@@ -146,7 +146,15 @@
             const nested = (message.replyTo && typeof message.replyTo === 'object')
                 ? message.replyTo
                 : ((message.reply && typeof message.reply === 'object') ? message.reply : null);
-            const quotedMsg = message.replyToMessage ?? message.replyMessage ?? message.replyMsg ?? message.quotedMessage ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const rawQuotedMsg = message.replyToMessage
+                ?? message.replyMessage
+                ?? message.replyMsg
+                ?? message.replymsg
+                ?? message.quotedMessage
+                ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const quotedMsg = (rawQuotedMsg !== null && rawQuotedMsg !== undefined && String(rawQuotedMsg).trim() !== '')
+                ? String(rawQuotedMsg)
+                : '';
             const quotedAtt = message.replyToAttachment ?? message.replyAttachment ?? message.replyAttachementPath ?? (nested ? (nested.attachment ?? nested.attachementPath ?? null) : null);
             const quotedSender = message.replyToSender ?? message.replySender ?? message.replySenderName ?? (nested ? (nested.senderName ?? nested.sender ?? null) : null);
             if (!quotedMsg && !quotedAtt) return '';
