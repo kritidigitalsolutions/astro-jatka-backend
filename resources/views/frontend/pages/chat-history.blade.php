@@ -132,6 +132,31 @@
 
 
 
+        function escapeHistoryHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function renderHistoryQuotedBlock(message) {
+            if (!message || typeof message !== 'object') return '';
+            const nested = (message.replyTo && typeof message.replyTo === 'object')
+                ? message.replyTo
+                : ((message.reply && typeof message.reply === 'object') ? message.reply : null);
+            const quotedMsg = message.replyToMessage ?? message.replyMessage ?? message.replyMsg ?? message.quotedMessage ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const quotedAtt = message.replyToAttachment ?? message.replyAttachment ?? message.replyAttachementPath ?? (nested ? (nested.attachment ?? nested.attachementPath ?? null) : null);
+            const quotedSender = message.replyToSender ?? message.replySender ?? message.replySenderName ?? (nested ? (nested.senderName ?? nested.sender ?? null) : null);
+            if (!quotedMsg && !quotedAtt) return '';
+            const preview = quotedMsg ? escapeHistoryHtml(quotedMsg) : 'Attachment';
+            return `<div style="border-left:3px solid #207678;background:rgba(0,0,0,0.05);padding:5px 8px;border-radius:4px;margin-bottom:6px;font-size:12px;">
+                <div style="font-weight:700;color:#207678;font-size:11px;">${escapeHistoryHtml(quotedSender || 'Reply')}</div>
+                <div>${preview}</div>
+            </div>`;
+        }
+
         function renderMessage(message, receiverId) {
             const chatMessagesContainer = document.querySelector('.chat-messages');
             const isScrolledToBottom = chatMessagesContainer.scrollHeight - chatMessagesContainer.clientHeight <=
@@ -140,12 +165,15 @@
             const messageElement = document.createElement('div');
             messageElement.classList.add('chat-message');
 
-            const timestamp = message.createdAt.toDate();
+            const timestamp = (message.createdAt && typeof message.createdAt.toDate === 'function')
+                ? message.createdAt.toDate()
+                : new Date();
             const formattedTime = timestamp.toLocaleTimeString('en-US', {
                 hour: 'numeric',
                 minute: '2-digit'
             });
 
+            const quotedHtml = renderHistoryQuotedBlock(message);
 
             @if($getAstrologer['recordList'][0]['profileImage'])
                 var astroprofile = "{{ Str::startsWith($getAstrologer['recordList'][0]['profileImage'], ['http://','https://']) ? $getAstrologer['recordList'][0]['profileImage'] : '/' . $getAstrologer['recordList'][0]['profileImage'] }}";
@@ -163,10 +191,10 @@
                 messageElement.innerHTML = `
             <div class="chat-message chat-message-center d-flex m-3" style="justify-content: center;">
                 <div class="color-red bg-pink rounded-pill border py-1 px-3 mr-3 mb-2 text-center col-12 col-md-5">
-                    ${message.message}
+                    ${escapeHistoryHtml(message.message)}
                 </div>
             </div>`;
-            } else if (message.userId1 === receiverId) {
+            } else if (String(message.userId1) === String(receiverId)) {
                 // Message sent by the receiver, render on the left side
                 messageElement.classList.add('chat-message-left');
                 messageElement.innerHTML = `
@@ -176,7 +204,8 @@
         </div>
         <div class="flex-shrink-1 bg-light rounded py-2 px-3 ml-3 mb-2">
             <div class="font-weight-bold mb-1">{{ $getAstrologer['recordList'][0]['name'] }}</div>
-            ${message.attachementPath ? renderAttachment(message.attachementPath) : `<p>${message.message}</p>`}
+            ${quotedHtml}
+            ${message.attachementPath ? renderAttachment(message.attachementPath) : `<p>${escapeHistoryHtml(message.message)}</p>`}
         </div>`;
 
             } else {
@@ -189,7 +218,8 @@
             </div>
             <div class="flex-shrink-1 bg-light rounded py-2 px-3 mr-3 mb-2">
                 <div class="font-weight-bold mb-1">You</div>
-                ${message.attachementPath ? renderAttachment(message.attachementPath) : `<p>${message.message}</p>`}
+                ${quotedHtml}
+                ${message.attachementPath ? renderAttachment(message.attachementPath) : `<p>${escapeHistoryHtml(message.message)}</p>`}
             </div>`;
             }
 

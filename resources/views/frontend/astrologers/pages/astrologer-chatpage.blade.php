@@ -520,6 +520,132 @@
             transform: rotate(360deg);
         }
     }
+
+    .chat-bubble-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 100%;
+    }
+
+    .chat-bubble-row .message-user-left-text,
+    .chat-bubble-row .message-user-right-text {
+        max-width: calc(100% - 34px);
+    }
+
+    .chat-message-right .chat-bubble-row {
+        justify-content: flex-end;
+    }
+
+    .chat-reply-trigger {
+        border: none;
+        background: rgba(32, 118, 120, 0.12);
+        color: #207678;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0.65;
+        transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+        flex-shrink: 0;
+        font-size: 12px;
+    }
+
+    .chat-message:hover .chat-reply-trigger,
+    .chat-reply-trigger:hover {
+        opacity: 1;
+        background: rgba(32, 118, 120, 0.22);
+        transform: scale(1.06);
+    }
+
+    .chat-quoted-box {
+        border-left: 3px solid #207678;
+        background: rgba(0, 0, 0, 0.06);
+        padding: 6px 10px;
+        border-radius: 6px;
+        margin-bottom: 8px;
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1.35;
+        text-align: left;
+    }
+
+    .chat-quoted-sender {
+        font-weight: 700;
+        color: #207678;
+        margin-bottom: 2px;
+        font-size: 11px;
+    }
+
+    .chat-quoted-text {
+        color: #444;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+    }
+
+    .reply-preview-bar {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: #f4f8f8;
+        border-left: 4px solid #207678;
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin-bottom: 10px;
+    }
+
+    .reply-preview-content {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .reply-preview-sender {
+        font-size: 12px;
+        font-weight: 700;
+        color: #207678;
+    }
+
+    .reply-preview-text {
+        font-size: 13px;
+        color: #555;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .reply-preview-thumb {
+        width: 36px;
+        height: 36px;
+        object-fit: cover;
+        border-radius: 6px;
+        flex-shrink: 0;
+    }
+
+    .reply-preview-close {
+        border: none;
+        background: transparent;
+        color: #666;
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+        padding: 4px 6px;
+    }
+
+    .chat-highlight-flash {
+        animation: chatHighlightPulse 1.6s ease;
+    }
+
+    @keyframes chatHighlightPulse {
+        0% { background-color: rgba(32, 118, 120, 0.25); border-radius: 12px; }
+        100% { background-color: transparent; }
+    }
 </style>
 
 @section('content')
@@ -737,6 +863,14 @@
                             </div>
 
                             <div class="flex-grow-0 py-3 px-4 border-top">
+                                <div id="replyPreviewBar" class="reply-preview-bar">
+                                    <img id="replyPreviewThumb" class="reply-preview-thumb d-none" alt="Reply preview">
+                                    <div class="reply-preview-content">
+                                        <div id="replyPreviewSender" class="reply-preview-sender"></div>
+                                        <div id="replyPreviewText" class="reply-preview-text"></div>
+                                    </div>
+                                    <button type="button" id="cancelReplyBtn" class="reply-preview-close" title="Cancel reply">&times;</button>
+                                </div>
 
                                 <div class="input-group">
                                     <a href="javascript:void(0)" data-toggle="modal"
@@ -1011,8 +1145,56 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
             duration: {{ $chatrequest->chat_duration }}
         }, { merge: true });
 
+        let activeReplyTarget = null;
+        const chatMessageStore = new Map();
+
+        function escapeChatHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function setReplyTargetById(msgId) {
+            const payload = chatMessageStore.get(String(msgId));
+            if (!payload) return;
+            activeReplyTarget = payload;
+            $('#replyPreviewSender').text('Replying to ' + (payload.senderName || 'Message'));
+            const previewText = payload.message
+                ? payload.message
+                : (payload.attachment ? (isImage(payload.attachment) ? 'Photo' : 'Attachment') : 'Message');
+            $('#replyPreviewText').text(previewText);
+            if (payload.attachment && isImage(payload.attachment)) {
+                $('#replyPreviewThumb').attr('src', payload.attachment).removeClass('d-none');
+            } else {
+                $('#replyPreviewThumb').addClass('d-none').attr('src', '');
+            }
+            $('#replyPreviewBar').css('display', 'flex');
+            $('#fileDisplay').focus();
+        }
+
+        function cancelReplyTarget() {
+            activeReplyTarget = null;
+            $('#replyPreviewBar').hide();
+            $('#replyPreviewSender').text('');
+            $('#replyPreviewText').text('');
+            $('#replyPreviewThumb').addClass('d-none').attr('src', '');
+        }
+
+        function scrollToQuotedMessage(targetId) {
+            if (!targetId) return;
+            const el = document.getElementById('msg-' + targetId);
+            if (!el) return;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.remove('chat-highlight-flash');
+            void el.offsetWidth;
+            el.classList.add('chat-highlight-flash');
+        }
+
         // Function to send a message
-        function sendMessage(senderId, receiverId, message, isEndMessage, attachementPath) {
+        function sendMessage(senderId, receiverId, message, isEndMessage, attachementPath, replyData = null) {
             const chatRef = firestore.collection('chats').doc(`${senderId}_${receiverId}`).collection('userschat').doc(
                 senderId).collection('messages');
             const timestamp = new Date();
@@ -1035,6 +1217,11 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                     userId2: receiverId,
                     message: message,
                     attachementPath: attachementPath, // Pass attachementPath to the message object
+                    replyToId: replyData ? replyData.id : null,
+                    replyToSender: replyData ? replyData.senderName : null,
+                    replyToSenderId: replyData ? String(replyData.senderId) : null,
+                    replyToMessage: replyData ? (replyData.message || null) : null,
+                    replyToAttachment: replyData ? (replyData.attachment || null) : null,
                 })
                 .then(() => {
                     // console.log("Message sent with ID: ", messageId);
@@ -1053,6 +1240,24 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
         });
 
         $(document).ready(function() {
+            $(document).on('click', '#cancelReplyBtn', function() {
+                cancelReplyTarget();
+            });
+
+            $(document).on('click', '.chat-reply-trigger', function(e) {
+                e.stopPropagation();
+                setReplyTargetById($(this).attr('data-reply-id'));
+            });
+
+            $(document).on('dblclick', '.message-user-left-text, .message-user-right-text', function() {
+                const msgId = $(this).closest('.chat-message').attr('data-message-id');
+                if (msgId) setReplyTargetById(msgId);
+            });
+
+            $(document).on('click', '.chat-quoted-box', function() {
+                scrollToQuotedMessage($(this).attr('data-quote-target'));
+            });
+
             $(document).on('click', '.btn-chat', function() {
                 // ---------------------store-defaulter-message------------------------------------------------
                 const originalMessage = $('#fileDisplay').val(); // Get the original message
@@ -1062,7 +1267,7 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                 if (defaulter == 1) {
 
                     $.ajax({
-                        url: '/store-defaulter-message', // Replace with your actual backend URL
+                        url: "{{ url('/store-defaulter-message') }}",
                         type: 'POST',
                         data: {
                             message: originalMessage,
@@ -1100,10 +1305,12 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                 const file = fileInput.files[0]; // Get the selected file
 
                 if (message !== '' || file) {
+                    const replySnapshot = activeReplyTarget ? { ...activeReplyTarget } : null;
                     if (file) {
                         // Clear inputs immediately so repeated clicks cannot duplicate the upload
                         messageInput.val('');
                         fileInput.value = '';
+                        cancelReplyTarget();
                         sendBtn.data('uploading', true).prop('disabled', true)
                             .html('<span class="spinner-border spinner-border-sm mr-1"></span>Sending...');
 
@@ -1159,7 +1366,7 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                             },
                             () => {
                                 uploadTask.snapshot.ref.getDownloadURL().then((downloadURL) => {
-                                    Promise.resolve(sendMessage(astrologerId, userId, null, false, downloadURL))
+                                    Promise.resolve(sendMessage(astrologerId, userId, null, false, downloadURL, replySnapshot))
                                         .finally(() => {
                                             if (previewUrl) URL.revokeObjectURL(previewUrl);
                                             pendingEl.remove();
@@ -1177,8 +1384,9 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                         );
                     } else {
                         // If no file, simply send the message
+                        cancelReplyTarget();
                         sendMessage(astrologerId, userId, message, false,
-                            ''); // Pass empty string as attachment path
+                            '', replySnapshot); // Pass empty string as attachment path
                         messageInput.val('');
                     }
                 } else {
@@ -1195,47 +1403,81 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                 snapshot.docChanges().forEach(change => {
                     if (change.type === 'added') {
                         const message = change.doc.data();
-                        renderMessage(message, receiverId);
+                        renderMessage(message, receiverId, change.doc.id);
                         scrollToBottom();
                     }
                 });
             });
         }
 
+        function extractReplyInfo(message) {
+            if (!message || typeof message !== 'object') return null;
+            const nested = (message.replyTo && typeof message.replyTo === 'object')
+                ? message.replyTo
+                : ((message.reply && typeof message.reply === 'object') ? message.reply : null);
+            const quotedMsg = message.replyToMessage ?? message.replyMessage ?? message.replyMsg ?? message.quotedMessage ?? (nested ? (nested.message ?? nested.text ?? null) : null);
+            const quotedAtt = message.replyToAttachment ?? message.replyAttachment ?? message.replyAttachementPath ?? (nested ? (nested.attachment ?? nested.attachementPath ?? null) : null);
+            const quotedId = message.replyToId ?? message.replyMessageId ?? message.replyId ?? (nested ? (nested.id ?? nested.messageId ?? null) : null);
+            const quotedSender = message.replyToSender ?? message.replySender ?? message.replySenderName ?? (nested ? (nested.senderName ?? nested.sender ?? null) : null);
 
+            if (!quotedMsg && !quotedAtt && !quotedId) return null;
+            return {
+                id: quotedId || '',
+                senderName: quotedSender || 'Message',
+                message: quotedMsg || '',
+                attachment: quotedAtt || '',
+            };
+        }
 
-        function renderMessage(message, receiverId) {
+        function renderQuotedBlock(replyInfo) {
+            if (!replyInfo) return '';
+            const label = replyInfo.message
+                ? escapeChatHtml(replyInfo.message)
+                : (replyInfo.attachment ? (isImage(replyInfo.attachment) ? 'Photo' : 'Attachment') : 'Message');
+            return `
+                <div class="chat-quoted-box" data-quote-target="${escapeChatHtml(replyInfo.id)}" title="Jump to original message">
+                    <div class="chat-quoted-sender">${escapeChatHtml(replyInfo.senderName)}</div>
+                    <div class="chat-quoted-text">${label}</div>
+                </div>`;
+        }
+
+        function renderMessage(message, receiverId, docId = '') {
             const chatMessagesContainer = document.querySelector('.chat-messages');
             const isScrolledToBottom = chatMessagesContainer.scrollHeight - chatMessagesContainer.clientHeight <=
                 chatMessagesContainer.scrollTop + 1;
 
+            const msgId = String(message.messageId || docId || ('msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7)));
             const messageElement = document.createElement('div');
             messageElement.classList.add('chat-message');
+            messageElement.id = 'msg-' + msgId;
+            messageElement.setAttribute('data-message-id', msgId);
 
-            const timestamp = message.createdAt.toDate();
+            const timestamp = (message.createdAt && typeof message.createdAt.toDate === 'function')
+                ? message.createdAt.toDate()
+                : new Date();
             const formattedTime = timestamp.toLocaleTimeString('en-US', {
                 hour: 'numeric',
                 minute: '2-digit'
             });
 
+            const customerName = @json($getUser['recordList'][0]['name'] ?? 'User');
+            const isIncomingFromUser = String(message.userId1) !== String(receiverId);
+            const senderDisplayName = isIncomingFromUser ? (customerName || 'User') : 'You';
 
+            if (!message.isEndMessage) {
+                chatMessageStore.set(msgId, {
+                    id: msgId,
+                    senderName: senderDisplayName,
+                    senderId: message.userId1 ?? '',
+                    message: message.message || '',
+                    attachment: message.attachementPath || '',
+                });
+            }
 
-            var newupdateTime = new Date("{{ $chatrequest->updated_at }}").toLocaleString('en-US', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-            });
-            var newtimestamp = timestamp.toLocaleString('en-US', {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-            });
+            const replyInfo = extractReplyInfo(message);
+            const quotedHtml = renderQuotedBlock(replyInfo);
+            const replyBtnHtml = `<button type="button" class="chat-reply-trigger" data-reply-id="${escapeChatHtml(msgId)}" title="Reply to this message"><i class="fas fa-reply"></i></button>`;
+
             @php $fallbackAstroChatAvatar = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png'); @endphp
             var fallbackAvatar = "{{ $fallbackAstroChatAvatar }}";
             @if (astroauthcheck() && !empty(astroauthcheck()->profile))
@@ -1259,17 +1501,21 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                             ${convertToLink(message.message)}
                         </div>
                     </div>`;
-            } else if (message.userId1 != receiverId) {
+            } else if (isIncomingFromUser) {
                 // Message sent by the receiver, render on the left side
                 messageElement.classList.add('chat-message-left');
                 messageElement.innerHTML = `
                     <div class="message-user-left-img mt-3">
                          <img src="${userprofile}" onerror="this.onerror=null;this.src='${fallbackAvatar}';" class="rounded-circle mr-1" alt="Sender" width="40" height="40">
-                            <strong>{{ $getUser['recordList'][0]['name'] ?: 'User' }}</strong>
+                            <strong>${escapeChatHtml(customerName || 'User')}</strong>
                             <small>${formattedTime}</small>
                     </div>
-                    <div class="message-user-left-text">
-                        ${message.attachementPath ? renderAttachment(message.attachementPath) : `<strong>${convertToLink(message.message)}</strong>`}
+                    <div class="chat-bubble-row">
+                        <div class="message-user-left-text">
+                            ${quotedHtml}
+                            ${message.attachementPath ? renderAttachment(message.attachementPath) : `<strong>${convertToLink(message.message)}</strong>`}
+                        </div>
+                        ${replyBtnHtml}
                     </div>`;
             } else {
                 // Message sent by the sender, render on the right side
@@ -1280,14 +1526,14 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                          <small>${formattedTime}</small>
                         <img src="${astroprofile}" onerror="this.onerror=null;this.src='${fallbackAvatar}';" class="rounded-circle mr-1" alt="You" width="40" height="40">
                     </div>
-                    <div class="message-user-right-text">
-                        ${message.attachementPath ? renderAttachment(message.attachementPath) : `<strong>${convertToLink(message.message)}</strong>`}
+                    <div class="chat-bubble-row">
+                        ${replyBtnHtml}
+                        <div class="message-user-right-text">
+                            ${quotedHtml}
+                            ${message.attachementPath ? renderAttachment(message.attachementPath) : `<strong>${convertToLink(message.message)}</strong>`}
+                        </div>
                     </div>`;
             }
-
-
-
-
 
             chatMessagesContainer.appendChild(messageElement);
 
@@ -1302,8 +1548,10 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
         }
 
         function convertToLink(message) {
-            const urlPattern = /(https?:\/\/[^\s]+)/g;
-            return message.replace(urlPattern, '<a href="$1" target="_blank">$1</a>');
+            if (!message) return '';
+            const safeMsg = escapeChatHtml(message);
+            const urlPattern = /(https?:\/\/[^\s<]+)/g;
+            return safeMsg.replace(urlPattern, '<a href="$1" target="_blank">$1</a>');
         }
 
         function renderAttachment(attachementPath) {
