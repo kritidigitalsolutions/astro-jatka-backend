@@ -25,7 +25,7 @@
                         <div class="p-5">
                             <div
                                 class="h-40 2xl:h-56 image-fit rounded-md overflow-hidden before:block before:absolute before:w-full before:h-full before:top-0 before:left-0 before:z-10 before:bg-gradient-to-t before:from-black before:to-black/10">
-                                <img class="rounded-full cursor-pointer" src="{{ Str::startsWith($banner->bannerImage, ['http://','https://']) ? $banner->bannerImage : '/' . $banner->bannerImage }}" onerror="this.onerror=null;this.src='/build/assets/images/person.png';" alt="Customer image" onclick="openImage('{{ $banner->bannerImage }}')" />
+                                <img class="rounded-full cursor-pointer" src="{{ Str::startsWith($banner->bannerImage, ['http://','https://']) ? $banner->bannerImage : asset($banner->bannerImage) }}" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';" alt="Banner image" onclick="openImage('{{ $banner->bannerImage }}')" />
                             </div>
                             <div class="text-slate-600 dark:text-slate-500 mt-5">
                                 <div class="flex items-center">
@@ -273,7 +273,7 @@
                 $('#tid').val(date);
             }
 
-            document.getElementById("thumbs").src = "/" + $bannerImage;
+            document.getElementById("thumbs").src = ($bannerImage && ($bannerImage.startsWith('http://') || $bannerImage.startsWith('https://'))) ? $bannerImage : "{{ url('/') }}/" + $bannerImage.replace(/^\/+/, '');
         }
 
         function delbtn($id, $name) {
