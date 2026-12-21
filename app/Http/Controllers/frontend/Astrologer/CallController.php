@@ -19,7 +19,7 @@ class CallController extends Controller
 
             $callrequest=DB::table('callrequest')->where('id',$request->callId)->first();
 
-            if($callrequest->callStatus=='Completed' || $callrequest->callStatus=='Pending')
+            if(empty($callrequest) || $callrequest->callStatus=='Completed' || $callrequest->callStatus=='Pending')
                 return redirect()->route('front.astrologerindex');
 
             $session = new Session();

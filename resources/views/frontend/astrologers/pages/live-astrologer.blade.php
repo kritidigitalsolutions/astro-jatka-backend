@@ -301,16 +301,18 @@
 
                             <div class="bg-white text-center p-2">
                                 <div id="loadGiftItems" class="loadGiftItems d-flex flex-wrap">
-                                    @foreach ($getGift['recordList'] as $gift)
+                                    @forelse ($getGift['recordList'] ?? [] as $gift)
                                         <div class="loadGiftItem d-flex align-items-center justify-content-center rounded"
                                             id="user-gift-8">
                                             <a data-gift-id="{{ $gift['id'] }}">
-                                                <img src="/{{ $gift['image'] }}" style="width: 60px;height:60px;">
+                                                <img src="{{ Str::startsWith($gift['image'] ?? '', ['http://','https://']) ? $gift['image'] : asset($gift['image'] ?? '') }}" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';" style="width: 60px;height:60px;">
                                                 <p style="margin-bottom: 0;" class="gift-name text-nowrap">
                                                     {{ $gift['name'] }}</p>{{$currency['value']}} {{ $gift['amount'] }}
                                             </a>
                                         </div>
-                                    @endforeach
+                                    @empty
+                                        <p class="text-muted w-100 text-center py-2 mb-0">No gifts available.</p>
+                                    @endforelse
                                 </div>
                             </div>
 
@@ -320,7 +322,7 @@
 
                         <input type="hidden" name="astrologerId" value="{{ $liveAstrologer->astrologerId }}">
                         <input type="hidden" name="giftId" value="">
-                        <input type="hidden" id="giftAmount" value="{{ $gift['amount'] }}">
+                        <input type="hidden" id="giftAmount" value="{{ $getGift['recordList'][0]['amount'] ?? '' }}">
 
 
 
@@ -487,8 +489,7 @@
                         @if (astroauthcheck())
                             var accountName = "{{ astroauthcheck()['name'] }}";
                             @if(astroauthcheck()['profile'])
-                            var imageUrl = "{{ url('/') }}" +
-                                "/{{ astroauthcheck()['profile'] }}";
+                            var imageUrl = "{{ Str::startsWith(astroauthcheck()['profile'], ['http://','https://']) ? astroauthcheck()['profile'] : asset(astroauthcheck()['profile']) }}";
                             @else{
                                 var imageUrl = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
                             }

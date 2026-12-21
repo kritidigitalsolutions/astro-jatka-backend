@@ -941,7 +941,7 @@ $countries = DB::table('countries')
                         <a class="d-flex align-items-center justify-content-center loadGiftItem"
                             data-gift-id="{{ $gift['id'] }}" data-gift-amount="{{ $gift['amount'] }}">
                             <div>
-                                <img src="{{ Str::startsWith($gift['image'], ['http://','https://']) ? $gift['image'] : '/' . $gift['image'] }}" onerror="this.onerror=null;this.src='/build/assets/images/person.png';" alt="Customer image" onclick="openImage('{{ $gift['image'] }}')" style="width: 60px;height:60px;" loading="lazy" />
+                                <img src="{{ Str::startsWith($gift['image'] ?? '', ['http://','https://']) ? $gift['image'] : asset($gift['image'] ?? '') }}" onerror="this.onerror=null;this.src='{{ asset('build/assets/images/person.png') }}';" alt="Gift image" onclick="openImage('{{ Str::startsWith($gift['image'] ?? '', ['http://','https://']) ? $gift['image'] : asset($gift['image'] ?? '') }}')" style="width: 60px;height:60px;" loading="lazy" />
 
                                 <!-- <img src="/{{ $gift['image'] }}" style="width: 60px;height:60px;"> -->
                                 <p style="margin-bottom: 0;"

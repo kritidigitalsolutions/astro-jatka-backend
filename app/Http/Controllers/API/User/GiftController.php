@@ -79,9 +79,14 @@ class GiftController extends Controller
     public function activeGifts()
     {
         try {
-            $gift = Gift::query()->where('isActive', '=', '1');
+            $gifts = Gift::query()->where('isActive', '=', '1')->get();
+            foreach ($gifts as $gift) {
+                if (!empty($gift->image) && !Str::startsWith($gift->image, ['http://', 'https://'])) {
+                    $gift->image = asset($gift->image);
+                }
+            }
             return response()->json([
-                'recordList' => $gift->get(),
+                'recordList' => $gifts,
                 'status' => 200,
             ], 200);
         } catch (\Exception$e) {

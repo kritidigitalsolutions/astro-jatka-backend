@@ -256,6 +256,22 @@ $token = $session->get('astrotoken');
 {{-- End Modal --}}
 
 <div class="container">
+    @php
+        $paymentPage = $paymentPage ?? 1;
+        $paymentTotalPages = $paymentTotalPages ?? 1;
+        $transPage = $transPage ?? 1;
+        $walletTotalPages = $walletTotalPages ?? 1;
+        $withdrawPage = $withdrawPage ?? 1;
+        $withdrawTotalPages = $withdrawTotalPages ?? 1;
+        $astroRecord = $getAstrologer['recordList'][0] ?? [];
+        $paymentList = $astroRecord['payment'] ?? [];
+        $walletList = $astroRecord['wallet'] ?? [];
+        $withdrawList = $withdrawlrequest['recordList']['withdrawl'] ?? [];
+        $walletBalance = $getProfile['data']['totalWalletAmount'] ?? 0;
+        $totalEarning = $withdrawlrequest['recordList']['totalEarning'] ?? 0;
+        $totalWithdraw = $withdrawlrequest['recordList']['withdrawAmount'] ?? 0;
+        $totalPending = $withdrawlrequest['recordList']['totalPending'] ?? 0;
+    @endphp
     <div class="row">
         <div class="col-sm-12">
             <div class="inpage">
@@ -281,7 +297,7 @@ $token = $session->get('astrotoken');
                                                 @else
                                                 {{ $currency['value'] }}
                                                 @endif
-                                                {{ number_format($getProfile['data']['totalWalletAmount'], 2) }}
+                                                {{ number_format($walletBalance, 2) }}
                                             </span>
                                         </h3>
                                         <span class="font-12 colorblack font-weight-semi">Current Balance</span>
@@ -294,7 +310,7 @@ $token = $session->get('astrotoken');
                                                 @else
                                                 {{ $currency['value'] }}
                                                 @endif
-                                                {{ number_format($withdrawlrequest['recordList']['totalEarning'], 2) }}
+                                                {{ number_format($totalEarning, 2) }}
                                             </span>
                                         </h3>
                                         <span class="font-12 colorblack font-weight-semi">Total Earning</span>
@@ -307,7 +323,7 @@ $token = $session->get('astrotoken');
                                                 @else
                                                 {{ $currency['value'] }}
                                                 @endif
-                                                {{ number_format($withdrawlrequest['recordList']['withdrawAmount'], 2) }}
+                                                {{ number_format($totalWithdraw, 2) }}
                                             </span>
                                         </h3>
                                         <span class="font-12 colorblack font-weight-semi">Total Withdrawal</span>
@@ -320,7 +336,7 @@ $token = $session->get('astrotoken');
                                                 @else
                                                 {{ $currency['value'] }}
                                                 @endif
-                                                {{ number_format($withdrawlrequest['recordList']['totalPending'], 2) }}
+                                                {{ number_format($totalPending, 2) }}
                                             </span>
                                         </h3>
                                         <span class="font-12 colorblack font-weight-semi">Total Pending</span>
@@ -375,7 +391,7 @@ $token = $session->get('astrotoken');
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($getAstrologer['recordList'][0]['payment'] as $walletdata)
+                                    @forelse ($paymentList as $walletdata)
                                     @if (!empty($walletdata))
                                     <tr>
                                         <td>{{ $walletdata['orderId'] }}</td>
@@ -412,7 +428,11 @@ $token = $session->get('astrotoken');
                                         <td>{{ date("d-m-Y h:i a" , strtotime($walletdata['created_at'])) }}</td>
                                     </tr>
                                     @endif
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="7" class="text-center text-muted py-4">No payment logs found.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
@@ -465,7 +485,7 @@ $token = $session->get('astrotoken');
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($getAstrologer['recordList'][0]['wallet'] as $walletdata)
+                                    @forelse ($walletList as $walletdata)
                                     @if (!empty($walletdata))
                                     <tr>
                                         <td>
@@ -546,7 +566,11 @@ $token = $session->get('astrotoken');
                                         @endif
                                     </tr>
                                     @endif
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="2" class="text-center text-muted py-4">No wallet transactions found.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
@@ -602,7 +626,7 @@ $token = $session->get('astrotoken');
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($withdrawlrequest['recordList']['withdrawl'] as $withdrawl)
+                                    @forelse ($withdrawList as $withdrawl)
                                     @if (!empty($withdrawl))
 
                                     <tr>
@@ -637,7 +661,11 @@ $token = $session->get('astrotoken');
 
                                     </tr>
                                     @endif
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted py-4">No withdrawal requests found.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>

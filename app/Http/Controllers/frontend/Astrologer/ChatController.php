@@ -20,6 +20,9 @@ class ChatController extends Controller
             return redirect()->route('front.astrologerlogin');
 
         $chatrequest=DB::table('chatrequest')->where('userId',$request->partnerId)->where('id',$request->chatId)->first();
+        if (empty($chatrequest)) {
+            return redirect()->route('front.astrologerindex');
+        }
 
 
             $session = new Session();
@@ -63,6 +66,6 @@ class ChatController extends Controller
     {
         $chatId = $request->query('chatId');
         $chat =DB::table('chatrequest')->where('id',$chatId)->first();
-        return response()->json(['chatStatus' => $chat->chatStatus]);
+        return response()->json(['chatStatus' => $chat->chatStatus ?? null]);
     }
 }

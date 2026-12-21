@@ -45,6 +45,15 @@
 
 
 <div class="container">
+    @php
+        $paymentPage = $paymentPage ?? 1;
+        $transPage = $transPage ?? 1;
+        $perPage = $perPage ?? 20;
+        $userRecord = $getUserById['recordList'][0] ?? [];
+        $paymentList = $userRecord['paymentLogs']['payment'] ?? [];
+        $walletList = $userRecord['walletTransaction']['wallet'] ?? [];
+        $walletBalance = $getProfile['data']['totalWalletAmount'] ?? 0;
+    @endphp
     <div class="row">
         <div class="col-sm-12">
             <div class="inpage">
@@ -68,7 +77,7 @@
                                         @else
                                         {{ $currency['value'] }}
                                         @endif
-                                        {{ number_format($getProfile['data']['totalWalletAmount'], 2) }}</span>
+                                        {{ number_format($walletBalance, 2) }}</span>
                                 </h3>
                                 <span class="font-12 colorblack font-weight-semi">Current Balance</span>
                             </div>
@@ -121,7 +130,7 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($getUserById['recordList'][0]['paymentLogs']['payment'] as $walletdata)
+                                    @forelse ($paymentList as $walletdata)
                                     @if (!empty($walletdata))
                                     <tr>
                                         <td>{{ $walletdata['orderId'] }}</td>
@@ -150,12 +159,16 @@
                                         <td>{{ date("d-m-Y h:i a" , strtotime($walletdata['created_at'])) }}</td>
                                     </tr>
                                     @endif
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted py-4">No payment logs found.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
                         @php
-                        $paymentTotal = $getUserById['recordList'][0]['paymentLogs']['totalCount'] ?? 0;
+                        $paymentTotal = $userRecord['paymentLogs']['totalCount'] ?? count($paymentList);
                         $paymentPerPage = (isset($perPage) && $perPage > 0) ? $perPage : 20;
                         $paymentTotalPages = ceil($paymentTotal / $paymentPerPage);
                         @endphp
@@ -209,7 +222,7 @@
                                 </thead>
                                 <tbody>
                                     {{-- {{dd($getUserById['recordList'][0]['walletTransaction']['wallet'])}} --}}
-                                    @foreach ($getUserById['recordList'][0]['walletTransaction']['wallet'] as $walletdata)
+                                    @forelse ($walletList as $walletdata)
                                     @if (!empty($walletdata))
                                     <tr>
                                         <td>
@@ -292,12 +305,16 @@
                                         @endif
                                     </tr>
                                     @endif
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="2" class="text-center text-muted py-4">No wallet transactions found.</td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
                         @php
-                        $transTotal = $getUserById['recordList'][0]['walletTransaction']['totalCount'] ?? 0;
+                        $transTotal = $userRecord['walletTransaction']['totalCount'] ?? count($walletList);
                         $transPerPage = (isset($perPage) && $perPage > 0) ? $perPage : 20;
                         $transTotalPages = ceil($transTotal / $transPerPage);
                         @endphp

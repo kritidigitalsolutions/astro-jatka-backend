@@ -1,12 +1,10 @@
 @extends('frontend.layout.master')
 @section('content')
-    @if (authcheck())
-        @php
-            $userId = authcheck()['id'];
-            $astrologerId = request()->query('astrologerId');
-
-        @endphp
-    @endif
+    @php
+        $userId = authcheck()['id'] ?? '';
+        $astrologerId = request()->query('astrologerId', '');
+        $astroRecord = $getAstrologer['recordList'][0] ?? [];
+    @endphp
 
     <div id="reviewmodal" class="modal fade" role="dialog">
         <div class="modal-dialog modal-sm h-100 d-flex align-items-center">
@@ -67,14 +65,14 @@
                         <div class="py-2 px-4 border-bottom chat-review d-lg-block">
                             <div class="d-flex align-items-center py-1">
                                 <div class="position-relative">
-                                    @if($getAstrologer['recordList'][0]['profileImage'])
-                                    <img width="40" height="40" class="rounded-circle mr-1" style="object-fit:cover;" src="{{ Str::startsWith($getAstrologer['recordList'][0]['profileImage'], ['http://','https://']) ? $getAstrologer['recordList'][0]['profileImage'] : '/' . $getAstrologer['recordList'][0]['profileImage'] }}" onerror="this.onerror=null;this.src='/build/assets/images/person.png';" alt="Astrologer image" />
+                                    @if(!empty($astroRecord['profileImage']))
+                                    <img width="40" height="40" class="rounded-circle mr-1" style="object-fit:cover;" src="{{ Str::startsWith($astroRecord['profileImage'], ['http://','https://']) ? $astroRecord['profileImage'] : asset($astroRecord['profileImage']) }}" onerror="this.onerror=null;this.src='{{ asset('build/assets/images/person.png') }}';" alt="Astrologer image" />
                                     @else
                                     <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}" class="rounded-circle mr-1" alt="Astrologer image" width="40" height="40">
                                     @endif
                                 </div>
                                 <div class="flex-grow-1 pl-3">
-                                    <strong>{{ $getAstrologer['recordList'][0]['name'] }}</strong>
+                                    <strong>{{ $astroRecord['name'] ?? 'Astrologer' }}</strong>
                                 </div>
 
                                 <div id="timerContainer">

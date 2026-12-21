@@ -346,12 +346,42 @@ class AstrologerController extends Controller
 
         $getsystemflag = SystemFlag::all();
         $currency = $getsystemflag->where('name', 'currencySymbol')->first();
+
+        $perPage = 20;
+        $paymentPage = max(1, (int) $request->input('payment_page', 1));
+        $transPage = max(1, (int) $request->input('trans_page', 1));
+        $withdrawPage = max(1, (int) $request->input('withdraw_page', 1));
+
+        $payments = $getAstrologer['recordList'][0]['payment'] ?? [];
+        $paymentTotalPages = (int) ceil(count($payments) / $perPage);
+        if (isset($getAstrologer['recordList'][0])) {
+            $getAstrologer['recordList'][0]['payment'] = array_slice($payments, ($paymentPage - 1) * $perPage, $perPage);
+        }
+
+        $wallets = $getAstrologer['recordList'][0]['wallet'] ?? [];
+        $walletTotalPages = (int) ceil(count($wallets) / $perPage);
+        if (isset($getAstrologer['recordList'][0])) {
+            $getAstrologer['recordList'][0]['wallet'] = array_slice($wallets, ($transPage - 1) * $perPage, $perPage);
+        }
+
+        $withdrawals = $withdrawlrequest['recordList']['withdrawl'] ?? [];
+        $withdrawTotalPages = (int) ceil(count($withdrawals) / $perPage);
+        if (isset($withdrawlrequest['recordList'])) {
+            $withdrawlrequest['recordList']['withdrawl'] = array_slice($withdrawals, ($withdrawPage - 1) * $perPage, $perPage);
+        }
+
         return view('frontend.astrologers.pages.astrologer-wallet', [
             'getAstrologer' => $getAstrologer,
             'getProfile' => $getProfile,
             'currency' => $currency,
             'withdrawMethod' => $withdrawMethod,
             'withdrawlrequest' => $withdrawlrequest,
+            'paymentPage' => $paymentPage,
+            'paymentTotalPages' => $paymentTotalPages,
+            'transPage' => $transPage,
+            'walletTotalPages' => $walletTotalPages,
+            'withdrawPage' => $withdrawPage,
+            'withdrawTotalPages' => $withdrawTotalPages,
         ]);
     }
 

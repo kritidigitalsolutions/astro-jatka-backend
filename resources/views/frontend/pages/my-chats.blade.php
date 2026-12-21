@@ -59,8 +59,10 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-
-                                    @foreach ($getUserById['recordList'][0]['chatRequest']['chatHistory'] as $chatdata)
+                                    @php
+                                        $chatHistory = $getUserById['recordList'][0]['chatRequest']['chatHistory'] ?? [];
+                                    @endphp
+                                    @forelse ($chatHistory as $chatdata)
                                         @if (!empty($chatdata))
                                             <tr>
                                                 <td>
@@ -99,7 +101,11 @@
                                                 </td>
                                             </tr>
                                         @endif
-                                    @endforeach
+                                    @empty
+                                        <tr>
+                                            <td colspan="3" class="text-center text-muted py-4">No chat history found.</td>
+                                        </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>

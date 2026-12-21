@@ -736,16 +736,16 @@
                         @csrf
 
                         <div class="row mb-3">
-                            <div class="col-md-6 mb-2"><strong>💬 Chat Commission:</strong> {{ $profileBoostData['recordList']['chat_commission'] }}%</div>
-                            <div class="col-md-6 mb-2"><strong>📞 Call Commission:</strong> {{ $profileBoostData['recordList']['call_commission'] }}%</div>
-                            <div class="col-md-6 mb-2"><strong>🎥 Video Call Commission:</strong> {{ $profileBoostData['recordList']['video_call_commission'] }}%</div>
-                            <div class="col-md-6 mb-2"><strong>⚡ Remaining Boosts:</strong> {{ $profileBoostData['recordList']['remaining_boost'] }}</div>
+                            <div class="col-md-6 mb-2"><strong>💬 Chat Commission:</strong> {{ $profileBoostData['recordList']['chat_commission'] ?? 0 }}%</div>
+                            <div class="col-md-6 mb-2"><strong>📞 Call Commission:</strong> {{ $profileBoostData['recordList']['call_commission'] ?? 0 }}%</div>
+                            <div class="col-md-6 mb-2"><strong>🎥 Video Call Commission:</strong> {{ $profileBoostData['recordList']['video_call_commission'] ?? 0 }}%</div>
+                            <div class="col-md-6 mb-2"><strong>⚡ Remaining Boosts:</strong> {{ $profileBoostData['recordList']['remaining_boost'] ?? 0 }}</div>
                         </div>
 
                         <div class="p-3 rounded-3 bg-light">
                             <h6 class="fw-bold mb-3 text-primary">🌟 Profile Boost Benefits:</h6>
                             <ul class="mb-0 ps-3">
-                                @foreach ($profileBoostData['recordList']['profile_boost_benefits'] as $benefit)
+                                @foreach (($profileBoostData['recordList']['profile_boost_benefits'] ?? []) as $benefit)
                                 <li class="mb-2">{{ $benefit }}</li>
                                 @endforeach
                             </ul>

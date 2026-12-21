@@ -36,13 +36,29 @@ class WalletController extends Controller
         $getsystemflag = SystemFlag::all();
         $currency = $getsystemflag->where('name', 'currencySymbol')->first();
 
+        $perPage = 20;
+        $paymentPage = max(1, (int) $request->input('payment_page', 1));
+        $transPage = max(1, (int) $request->input('trans_page', 1));
 
+        $payments = $getUserById['recordList'][0]['paymentLogs']['payment'] ?? [];
+        if (isset($getUserById['recordList'][0]['paymentLogs'])) {
+            $getUserById['recordList'][0]['paymentLogs']['totalCount'] = $getUserById['recordList'][0]['paymentLogs']['totalCount'] ?? count($payments);
+            $getUserById['recordList'][0]['paymentLogs']['payment'] = array_slice($payments, ($paymentPage - 1) * $perPage, $perPage);
+        }
+
+        $wallets = $getUserById['recordList'][0]['walletTransaction']['wallet'] ?? [];
+        if (isset($getUserById['recordList'][0]['walletTransaction'])) {
+            $getUserById['recordList'][0]['walletTransaction']['totalCount'] = $getUserById['recordList'][0]['walletTransaction']['totalCount'] ?? count($wallets);
+            $getUserById['recordList'][0]['walletTransaction']['wallet'] = array_slice($wallets, ($transPage - 1) * $perPage, $perPage);
+        }
 
         return view('frontend.pages.my-wallet', [
             'getUserById' => $getUserById,
             'getProfile' => $getProfile,
             'currency' => $currency,
-
+            'paymentPage' => $paymentPage,
+            'transPage' => $transPage,
+            'perPage' => $perPage,
         ]);
     }
     public function walletRecharge(Request $request)

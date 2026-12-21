@@ -369,7 +369,7 @@
                                         <div class="loadGiftItem d-flex align-items-center justify-content-center rounded"
                                             id="user-gift-8">
                                             <a data-gift-name="{{ $gift['name'] }}" data-gift-amount="{{ $gift['amount'] }}" data-gift-id="{{ $gift['id'] }}">
-                                                <img class="rounded-full cursor-pointer" src="{{ Str::startsWith($gift['image'], ['http://','https://']) ? $gift['image'] : '/' . $gift['image'] }}" onerror="this.onerror=null;this.src='/build/assets/images/person.png';" alt="Customer image" onclick="openImage('{{ $gift['image'] }}')" />
+                                                <img class="rounded-full cursor-pointer" src="{{ Str::startsWith($gift['image'] ?? '', ['http://','https://']) ? $gift['image'] : asset($gift['image'] ?? '') }}" onerror="this.onerror=null;this.src='{{ asset('build/assets/images/person.png') }}';" alt="Gift image" onclick="openImage('{{ Str::startsWith($gift['image'] ?? '', ['http://','https://']) ? $gift['image'] : asset($gift['image'] ?? '') }}')" />
                                                 <p style="margin-bottom: 0;" class="gift-name text-nowrap">
                                                     {{ $gift['name'] }}</p>{{$currency['value']}} {{ $gift['amount'] }}
                                             </a>
@@ -540,25 +540,23 @@
 
                         var senderId = messageParts[4];
 
-                        if (!messageContent.includes("GIF_MSG::"))
-                        {
-                            // Construct the HTML for the received message
-                            var receivedMessageHtml = `
-                                        <div class="chatmsg d-flex mb-2" user="${senderId}">
-                                            <span class="user-profile-pic">
-                                                <img src="${imageUrl}"
-                                                    style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
-                                            </span>
-                                            <span>
-                                                <span class="font-weight-bold d-block">${senderName}</span>
-                                                <span class="d-block">${messageContent}</span>
-                                            </span>
-                                        </div>
-                                    `;
+                        messageContent = messageContent.replace("GIF_MSG::", "");
+                        // Construct the HTML for the received message
+                        var receivedMessageHtml = `
+                                    <div class="chatmsg d-flex mb-2" user="${senderId}">
+                                        <span class="user-profile-pic">
+                                            <img src="${imageUrl}"
+                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
+                                        </span>
+                                        <span>
+                                            <span class="font-weight-bold d-block">${senderName}</span>
+                                            <span class="d-block">${messageContent}</span>
+                                        </span>
+                                    </div>
+                                `;
 
-                            // Append the received message HTML to the log container
-                            $("#log").append(receivedMessageHtml);
-                        }
+                        // Append the received message HTML to the log container
+                        $("#log").append(receivedMessageHtml);
 
 
 
@@ -572,8 +570,7 @@
                         @if (authcheck())
                             var accountName = "{{ authcheck()['name']?:'User' }}";
                             @if(authcheck()['profile'])
-                            var imageUrl = "{{ url('/') }}" +
-                                "/{{ authcheck()['profile'] }}";
+                            var imageUrl = "{{ Str::startsWith(authcheck()['profile'], ['http://','https://']) ? authcheck()['profile'] : asset(authcheck()['profile']) }}";
                             @else{
                                 var imageUrl = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
                             }
@@ -593,24 +590,22 @@
                             //     singleMessage + " by " + accountName
                             // );
 
-                            if (!singleMessage.includes("GIF_MSG::"))
-                            {
-                                // Construct the HTML for the sent message
-                                var sentMessageHtml = `
-                                    <div class="chatmsg d-flex mb-2" user="${accountName}">
-                                        <span class="user-profile-pic">
-                                            <img src="${imageUrl}"
-                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
-                                        </span>
-                                        <span>
-                                            <span class="font-weight-bold d-block">${accountName}</span>
-                                            <span class="d-block">${singleMessage}</span>
-                                        </span>
-                                    </div>
-                                `;
-                                // Append the sent message HTML to the log container
-                                $("#log").append(sentMessageHtml);
-                            }
+                            var displayMessage = singleMessage.replace("GIF_MSG::", "");
+                            // Construct the HTML for the sent message
+                            var sentMessageHtml = `
+                                <div class="chatmsg d-flex mb-2" user="${accountName}">
+                                    <span class="user-profile-pic">
+                                        <img src="${imageUrl}"
+                                            style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
+                                    </span>
+                                    <span>
+                                        <span class="font-weight-bold d-block">${accountName}</span>
+                                        <span class="d-block">${displayMessage}</span>
+                                    </span>
+                                </div>
+                            `;
+                            // Append the sent message HTML to the log container
+                            $("#log").append(sentMessageHtml);
 
                             // Clear the message input field
                             $('#channelMessage').val('');
