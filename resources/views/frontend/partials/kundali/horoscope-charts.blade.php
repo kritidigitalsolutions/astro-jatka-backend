@@ -29,6 +29,19 @@
     $chartKundaliId = $KundaliReport['recordList']['id'] ?? request('kundali_id');
     $chartUserId = request('userId');
     $chartLang = request('lang', 'en');
+    $cachedSouthCharts = [];
+    $chartRecord = is_array($KundaliReport['recordList'] ?? null)
+        ? (object) $KundaliReport['recordList']
+        : ($chartKundaliId ? \App\Models\UserModel\Kundali::find($chartKundaliId) : null);
+    if ($chartRecord && !empty($chartRecord->birthDate)) {
+        $southSig = \App\Services\AstroCacheService::kundaliSignature($chartRecord) . "|south|{$chartLang}";
+        $cachedSouthCharts = \App\Services\AstroCacheService::getIfValid(
+            'kundali_charts_south',
+            $southSig,
+            null,
+            fn ($c) => is_array($c) && is_string($c['D1'] ?? null) && str_contains($c['D1'], '<svg')
+        ) ?? [];
+    }
 @endphp
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -58,7 +71,11 @@
                     <div class="col-12 col-sm-6 chart-south-col">
                         <small class="d-block text-muted mb-1 chart-sub-label">South Indian</small>
                         <div class="chart-svg-wrap chart-south-svg" data-div="{{ $key }}">
-                            <span class="text-muted font-12">Loading...</span>
+                            @if (!empty($cachedSouthCharts[$key]) && str_contains((string) $cachedSouthCharts[$key], '<svg'))
+                                {!! $cachedSouthCharts[$key] !!}
+                            @else
+                                <span class="text-muted font-12">Loading...</span>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -97,8 +114,9 @@
 
 <script>
 (function() {
-    var southChartsCache = null;
+    var southChartsCache = @json(!empty($cachedSouthCharts) ? $cachedSouthCharts : null);
     var southLoading = false;
+    var southRetryCount = 0;
     var currentStyle = 'both';
     var apiUrl = @json(url('/api/kundali/charts'));
     var kundaliId = @json($chartKundaliId);
@@ -136,21 +154,39 @@
         }
     }
 
-    function renderSouthCharts(chartsMap) {
+    function renderSouthCharts(chartsMap, allowRetry) {
+        var hasValidD1 = chartsMap && typeof chartsMap.D1 === 'string' && chartsMap.D1.indexOf('<svg') !== -1;
         document.querySelectorAll('.chart-south-svg').forEach(function(box) {
             var div = box.getAttribute('data-div');
             var svg = chartsMap && chartsMap[div] ? chartsMap[div] : '';
             if (typeof svg === 'string' && svg.indexOf('<svg') !== -1) {
                 box.innerHTML = svg;
+            } else if (allowRetry) {
+                box.innerHTML = '<span class="text-muted font-12">Retrying...</span>';
             } else {
-                box.innerHTML = '<span class="text-muted font-12">Chart unavailable</span>';
+                box.innerHTML = '<span class="text-muted font-12">Chart unavailable</span> <button type="button" class="btn btn-link btn-sm p-0 ml-1 retry-south-btn" style="font-size:12px;">Retry</button>';
             }
         });
+        if (!hasValidD1 && allowRetry && southRetryCount < 1) {
+            southRetryCount++;
+            setTimeout(function() {
+                southChartsCache = null;
+                ensureSouthChartsLoaded();
+            }, 1500);
+        }
     }
 
+    document.addEventListener('click', function(e) {
+        if (e.target && e.target.classList.contains('retry-south-btn')) {
+            southChartsCache = null;
+            southRetryCount = 0;
+            ensureSouthChartsLoaded();
+        }
+    });
+
     function ensureSouthChartsLoaded() {
-        if (southChartsCache) {
-            renderSouthCharts(southChartsCache);
+        if (southChartsCache && typeof southChartsCache.D1 === 'string' && southChartsCache.D1.indexOf('<svg') !== -1) {
+            renderSouthCharts(southChartsCache, false);
             return;
         }
         if (southLoading || (!kundaliId && !chartUserId)) return;
@@ -172,15 +208,15 @@
         })
         .then(function(res) { return res.json(); })
         .then(function(json) {
-            if (json && json.status === 200 && json.charts) {
+            if (json && json.status === 200 && json.charts && typeof json.charts.D1 === 'string' && json.charts.D1.indexOf('<svg') !== -1) {
                 southChartsCache = json.charts;
-                renderSouthCharts(southChartsCache);
+                renderSouthCharts(southChartsCache, false);
             } else {
-                renderSouthCharts({});
+                renderSouthCharts({}, southRetryCount < 1);
             }
         })
         .catch(function() {
-            renderSouthCharts({});
+            renderSouthCharts({}, southRetryCount < 1);
         })
         .finally(function() {
             southLoading = false;

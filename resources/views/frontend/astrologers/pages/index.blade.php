@@ -198,10 +198,10 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
                             <input type="hidden" name="userId" id="userId" value="{{ $request['astrologerId'] }}">
                             <div class="d-flex justify-content-between">
                                 <div class="w-25 pr-1">
-                                    @if($request['profile'])
-                                    <img src="{{ asset($request['profile']) }}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                    @if(!empty($request['profile']))
+                                    <img src="{{ Str::startsWith($request['profile'], ['http://','https://']) ? $request['profile'] : asset($request['profile']) }}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                     @else
-                                    <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/blank-profile.png') }}" class="rounded-circle img-fluid" style="height: 100% !important;" alt="Avatar">
+                                    <img src="{{ $blankProfile }}" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                     @endif
                                 </div>
                                 <div class="d-flex flex-column">
@@ -246,10 +246,10 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
                             <input type="hidden" id="call_method" name="call_method" value="{{ @$request['call_method'] }}">
                             <div class="d-flex justify-content-between">
                                 <div class="w-25 pr-1">
-                                    @if($request['profile'])
-                                    <img src="{{ asset($request['profile']) }}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                    @if(!empty($request['profile']))
+                                    <img src="{{ Str::startsWith($request['profile'], ['http://','https://']) ? $request['profile'] : asset($request['profile']) }}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                     @else
-                                    <img src="{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/blank-profile.png') }}" class="rounded-circle img-fluid" style="height: 100% !important;" alt="Avatar">
+                                    <img src="{{ $blankProfile }}" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                     @endif
                                 </div>
                                 <div class="d-flex flex-column">
@@ -303,7 +303,11 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
                         data-id="{{ $getUserReport['id'] }}" style="cursor: pointer;">
                         <div class="d-flex justify-content-between">
                             <div class="w-25 pr-1">
-                                <img src="{{asset($getUserReport['profile'])}}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                @if(!empty($getUserReport['profile']))
+                                <img src="{{ Str::startsWith($getUserReport['profile'], ['http://','https://']) ? $getUserReport['profile'] : asset($getUserReport['profile']) }}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
+                                @else
+                                <img src="{{ $blankProfile }}" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
+                                @endif
                             </div>
                             <div class="d-flex flex-column">
                                 <span>{{$getUserReport['firstName']}} {{$getUserReport['lastName']}}</span>
@@ -648,13 +652,19 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
 
 <script>
     $(document).ready(function() {
+        const resolveUserProfile = (profile) => {
+            if (!profile || profile === 'null' || profile === 'undefined') return '{{ $blankProfile }}';
+            if (profile.startsWith('http://') || profile.startsWith('https://')) return profile;
+            return '{{ rtrim($assetBase, "/") }}/' + profile.replace(/^\/+/, '');
+        };
+
         window.updateChatRequests = function(requests) {
             const chatRequests = $('#chatRequests');
             if (chatRequests.length === 0) return;
             chatRequests.empty();
             if (requests && requests.length > 0) {
                 requests.forEach(request => {
-                    const profileImg = request.profile ? `${request.profile}` : '{{ $blankProfile }}';
+                    const profileImg = resolveUserProfile(request.profile);
                     const name = request.name ? `${request.name}` : 'User';
                     chatRequests.append(`
                             <form id="chatForm">
@@ -664,7 +674,7 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
                                     <input type="hidden" name="userId" id="userId" value="${request.astrologerId}">
                                     <div class="d-flex justify-content-between">
                                         <div class="w-25 pr-1">
-                                            <img src="${profileImg}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                            <img src="${profileImg}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                         </div>
                                         <div class="d-flex flex-column">
                                             <span>${name}</span>
@@ -692,7 +702,7 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
             callRequests.empty();
             if (requests && requests.length > 0) {
                 requests.forEach(request => {
-                    const profileImg = request.profile ? `${request.profile}` : '{{ $blankProfile }}';
+                    const profileImg = resolveUserProfile(request.profile);
                     const name = request.name ? `${request.name}` : 'User';
                     callRequests.append(`
                             <form id="callForm">
@@ -704,7 +714,7 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
                                     <input type="hidden" id="call_method" name="call_method" value="${request.call_method}">
                                     <div class="d-flex justify-content-between">
                                         <div class="w-25 pr-1">
-                                            <img src="${profileImg}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                            <img src="${profileImg}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                         </div>
                                         <div class="d-flex flex-column">
                                              <span>${name}</span>
@@ -735,14 +745,14 @@ $blankProfile = asset('public/frontend/astrowaycdn/dashaspeaks/web/content/image
             reportRequests.empty();
             if (requests && requests.length > 0) {
                 requests.forEach(request => {
-                    const profileImg = request.profile ? `${request.profile}` : '{{ $blankProfile }}';
+                    const profileImg = resolveUserProfile(request.profile);
                     const lastName = request.lastName ? request.lastName : '';
                     reportRequests.append(`
                             <div><span class="text-dark font-weight-bold ml-2">${request.reportType}</span></div>
                             <li class="list-group-item d-flex justify-content-center align-items-center reportList" data-id="${request.id}" style="cursor: pointer;">
                                 <div class="d-flex justify-content-between">
                                     <div class="w-25 pr-1">
-                                        <img src="${profileImg}" class="rounded-circle img-fluid" style="height: 70px;width:110px" alt="Avatar">
+                                        <img src="${profileImg}" onerror="this.onerror=null;this.src='{{ $blankProfile }}';" class="rounded-circle img-fluid" style="height: 70px;width:70px;object-fit:cover;" alt="Avatar">
                                     </div>
                                     <div class="d-flex flex-column">
                                         <span>${request.firstName} ${lastName}</span>

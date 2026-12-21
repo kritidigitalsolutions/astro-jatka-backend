@@ -532,10 +532,13 @@
                             var senderName = 'User';
                         }
                         var messageContent = messageParts[1];
-                        if(messageParts[2]){
-                            var imageUrl = messageParts[2];
-                        }else{
-                            var imageUrl = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
+                        var fallbackLiveAvatar = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
+                        var rawImg = (messageParts[2] || '').trim();
+                        var imageUrl = fallbackLiveAvatar;
+                        if (rawImg && rawImg !== 'null' && rawImg !== 'undefined') {
+                            imageUrl = (rawImg.startsWith('http://') || rawImg.startsWith('https://'))
+                                ? rawImg
+                                : "{{ rtrim(asset(''), '/') }}/" + rawImg.replace(/^\/+/, '');
                         }
 
                         var senderId = messageParts[4];
@@ -545,8 +548,8 @@
                         var receivedMessageHtml = `
                                     <div class="chatmsg d-flex mb-2" user="${senderId}">
                                         <span class="user-profile-pic">
-                                            <img src="${imageUrl}"
-                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
+                                            <img src="${imageUrl}" onerror="this.onerror=null;this.src='${fallbackLiveAvatar}';"
+                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px; object-fit:cover;">
                                         </span>
                                         <span>
                                             <span class="font-weight-bold d-block">${senderName}</span>

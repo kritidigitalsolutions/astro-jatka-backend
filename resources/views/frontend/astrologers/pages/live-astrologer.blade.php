@@ -37,7 +37,7 @@
                                 <div class="loadGiftItem d-flex align-items-center justify-content-center"
                                     id="user-gift-{{ $product->id }}" style="width:50%">
                                     <a href="javascript:void(0)" onclick="copyReferralLink({{ $product->id }}, '{{ url('product-details/'.$product->id.'?ref='.encrypt_to(astroauthcheck()['astrologerId'])) }}')" style="width:100%;height:100%;max-width:100%;">
-                                        <img src="/{{ $product->productImage }}" class="mt-1" style="width: 70px;height:70px;border-radius:15%">
+                                        <img src="{{ Str::startsWith($product->productImage ?? '', ['http://','https://']) ? $product->productImage : asset($product->productImage ?? '') }}" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';" class="mt-1" style="width: 70px;height:70px;border-radius:15%;object-fit:cover;">
                                         <p style="margin-bottom: 0;font-size:14px" class="gift-name text-wrap">{{ $product->name }}</p>
                                         {{$currency['value']}} {{ $product->amount }}
                                     </a>
@@ -73,7 +73,7 @@
                                     <div
                                         class="playerlist-control-top-left d-flex align-items-center justify-content-center position-absolute">
                                         @if($liveAstrologer->profileImage)
-                                        <img id="expertImgLive" src="/{{ $liveAstrologer->profileImage }}" width="28"
+                                        <img id="expertImgLive" src="{{ Str::startsWith($liveAstrologer->profileImage, ['http://','https://']) ? $liveAstrologer->profileImage : asset($liveAstrologer->profileImage) }}" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';" width="28"
                                             height="28">
 
                                             @else
@@ -249,7 +249,7 @@
                             <div class=" astro-prfile-section">
                                 <div class="bg-white d-inline-block expert-porfile-pic">
                                     <img id="leave-expert-image" class="rounded-circle"
-                                        src="/{{ $liveAstrologer->profileImage }}" width="90" height="90">
+                                        src="{{ !empty($liveAstrologer->profileImage) ? (Str::startsWith($liveAstrologer->profileImage, ['http://','https://']) ? $liveAstrologer->profileImage : asset($liveAstrologer->profileImage)) : asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}" onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';" width="90" height="90">
                                 </div>
                             </div>
                             <h3 class="d-block font-weight-bold font-24" id="leave-expert-name">
@@ -454,10 +454,13 @@
                         var messageParts = message.text.split('&&');
                         var senderName = messageParts[0];
                         var messageContent = messageParts[1];
-                        if(messageParts[2]){
-                            var imageUrl = messageParts[2];
-                        }else{
-                            var imageUrl = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
+                        var fallbackLiveAvatar = "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
+                        var rawImg = (messageParts[2] || '').trim();
+                        var imageUrl = fallbackLiveAvatar;
+                        if (rawImg && rawImg !== 'null' && rawImg !== 'undefined') {
+                            imageUrl = (rawImg.startsWith('http://') || rawImg.startsWith('https://'))
+                                ? rawImg
+                                : "{{ rtrim(asset(''), '/') }}/" + rawImg.replace(/^\/+/, '');
                         }
 
                         var senderId = messageParts[4];
@@ -468,8 +471,8 @@
                         var receivedMessageHtml = `
                                     <div class="chatmsg d-flex mb-2" user="${senderId}">
                                         <span class="user-profile-pic">
-                                            <img src="${imageUrl}"
-                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px;">
+                                            <img src="${imageUrl}" onerror="this.onerror=null;this.src='${fallbackLiveAvatar}';"
+                                                style="width:40px;height:40px; border-radius:50%; margin-right:5px; object-fit:cover;">
                                         </span>
                                         <span>
                                             <span class="font-weight-bold d-block">${senderName}</span>

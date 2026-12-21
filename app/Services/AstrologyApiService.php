@@ -142,7 +142,7 @@ class AstrologyApiService
             $chartId = $this->mapChartId($div);
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
-        $pool = $this->runChunkedPool($specs, 12);
+        $pool = $this->runChunkedPool($specs, 6);
         $charts = [];
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), (string) $div);
@@ -312,7 +312,7 @@ class AstrologyApiService
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
 
-        $pool = $this->runChunkedPool($specs, 12);
+        $pool = $this->runChunkedPool($specs, 6);
 
         $rawPlanets = $this->poolJson($pool, 'planets');
         $rawPanchang = $this->poolJson($pool, 'panchang');
@@ -1143,7 +1143,7 @@ class AstrologyApiService
     private function client(string $lang): PendingRequest
     {
         $req = Http::connectTimeout(5)
-            ->timeout(12)
+            ->timeout(15)
             ->withOptions(['force_ip_resolve' => 'v4'])
             ->withHeaders(['Accept-Language' => $this->normalizeLanguage($lang)]);
         if (str_starts_with((string) $this->apiKey, 'ak-')) {
