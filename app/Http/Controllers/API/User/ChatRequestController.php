@@ -1095,15 +1095,82 @@ class ChatRequestController extends Controller
 
           }
 
-            $firebaseProjectId = DB::table('systemflag')->where('name','firebaseprojectId')->select('value')->first();
-            $apiEndpoint = "https://firestore.googleapis.com/v1/projects/". $firebaseProjectId->value . "/databases/(default)/documents/";
+            $firebaseProjectId = DB::table('systemflag')->where('name', 'firebaseprojectId')->value('value') ?: config('fcm.project_id');
+            if (!empty($firebaseProjectId)) {
+                $apiEndpoint = "https://firestore.googleapis.com/v1/projects/{$firebaseProjectId}/databases/(default)/documents/";
                 $client = new Client();
+                try {
+                    $client->delete($apiEndpoint . "updatechat/{$req->chatId}");
+                } catch (\Throwable $e) {
+                    \Log::warning('endChatRequest Firestore updatechat delete failed: ' . $e->getMessage());
+                }
+            }
 
-            try {
-                $response = $client->delete($apiEndpoint . "updatechat/{$req->chatId}");
+            if ($chatData && count($chatData) > 0) {
+                $customerName = $chatData[0]->name ?: 'User';
+                $astroName = $chatData[0]->astrologerName ?: 'Astrologer';
+                $customerUserId = $chatData[0]->userId;
+                $astroUserId = $chatData[0]->astrologerUserId;
+                $astroDesc = "Chat with {$customerName} has ended (Duration: {$totalMin} min).";
+                $userDesc = "Your chat with {$astroName} has ended (Duration: {$totalMin} min).";
 
-            } catch (\Exception $e) {
-                return response()->json(['error' => $e->getMessage()], 500);
+                $astroDevices = DB::table('user_device_details')->where('userId', $astroUserId)->get();
+                if ($astroDevices && count($astroDevices) > 0) {
+                    FCMService::send($astroDevices, [
+                        'title' => 'Chat Ended',
+                        'body' => [
+                            'notificationType' => 8,
+                            'description' => $astroDesc,
+                            'chatId' => $req->chatId,
+                            'chatEnded' => true,
+                            'totalMin' => $totalMin,
+                            'icon' => asset('public/notification-icon/chat.png'),
+                        ],
+                    ]);
+                }
+
+                $userDevices = DB::table('user_device_details')->where('userId', $customerUserId)->get();
+                if ($userDevices && count($userDevices) > 0) {
+                    FCMService::send($userDevices, [
+                        'title' => 'Chat Ended',
+                        'body' => [
+                            'notificationType' => 3,
+                            'description' => $userDesc,
+                            'chatId' => $req->chatId,
+                            'chatEnded' => true,
+                            'totalMin' => $totalMin,
+                            'icon' => asset('public/notification-icon/chat.png'),
+                        ],
+                    ]);
+                }
+
+                $now = Carbon::now();
+                DB::table('user_notifications')->insert([
+                    [
+                        'userId' => $astroUserId,
+                        'title' => 'Chat Ended',
+                        'description' => $astroDesc,
+                        'notificationId' => null,
+                        'createdBy' => $astroUserId,
+                        'modifiedBy' => $astroUserId,
+                        'notification_type' => 8,
+                        'chatRequestId' => $req->chatId,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ],
+                    [
+                        'userId' => $customerUserId,
+                        'title' => 'Chat Ended',
+                        'description' => $userDesc,
+                        'notificationId' => null,
+                        'createdBy' => $customerUserId,
+                        'modifiedBy' => $customerUserId,
+                        'notification_type' => 3,
+                        'chatRequestId' => $req->chatId,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ],
+                ]);
             }
 
             return response()->json([
@@ -1439,6 +1506,37 @@ class ChatRequestController extends Controller
                 DB::table('wallettransaction')->insert($transaction);
                 DB::table('wallettransaction')->insert($astrologerTransaction);
                 DB::commit();
+
+                $astroTargetId = isset($astrologerUserId[0]->userId) ? $astrologerUserId[0]->userId : null;
+                $astroName = isset($charge[0]->name) ? $charge[0]->name : 'Astrologer';
+                $customerName = User::where('id', $req->userId)->value('name') ?: 'User';
+                $liveDesc = "Live chat with {$customerName} has ended (Duration: {$totalMin} min).";
+                if ($astroTargetId) {
+                    $astroDevices = DB::table('user_device_details')->where('userId', $astroTargetId)->get();
+                    if ($astroDevices && count($astroDevices) > 0) {
+                        FCMService::send($astroDevices, [
+                            'title' => 'Chat Ended',
+                            'body' => [
+                                'notificationType' => 10,
+                                'description' => $liveDesc,
+                                'chatEnded' => true,
+                                'icon' => asset('public/notification-icon/chat.png'),
+                            ],
+                        ]);
+                    }
+                    DB::table('user_notifications')->insert([
+                        'userId' => $astroTargetId,
+                        'title' => 'Chat Ended',
+                        'description' => $liveDesc,
+                        'notificationId' => null,
+                        'createdBy' => $astroTargetId,
+                        'modifiedBy' => $astroTargetId,
+                        'notification_type' => 10,
+                        'created_at' => Carbon::now(),
+                        'updated_at' => Carbon::now(),
+                    ]);
+                }
+
                 $data = array(
                     'deduction' => $deduction,
                     'callId' => $chatData->id,

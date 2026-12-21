@@ -92,12 +92,14 @@ class FCMService
             ];
 
             if (!$isSilent && ($title !== '' || $description !== '')) {
+                $notifType = $notification['body']['notificationType'] ?? 'general';
                 $message['notification'] = [
                     'title' => $title !== '' ? $title : 'Astro Jatakamitra',
                     'body' => $description !== '' ? $description : $title,
                 ];
                 $message['android']['notification'] = [
                     'sound' => 'default',
+                    'tag' => 'astro_' . $notifType . '_' . str_replace('.', '', uniqid('', true)),
                 ];
                 $message['apns'] = [
                     'payload' => [

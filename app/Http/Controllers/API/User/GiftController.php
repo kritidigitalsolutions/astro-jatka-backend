@@ -305,6 +305,12 @@ class GiftController extends Controller
 
             DB::commit();
 
+            $astroName = isset($astrologerUserId[0]->name) ? $astrologerUserId[0]->name : 'Astrologer';
+            $astroTargetUserId = isset($astrologerUserId[0]->userId) ? $astrologerUserId[0]->userId : null;
+            $userName = isset($userRcd[0]->name) ? $userRcd[0]->name : 'User';
+            $giftName = isset($gift[0]->name) ? $gift[0]->name : 'Gift';
+            $giftDesc = 'Hey ' . $astroName . ', you have received ' . $giftName . ' gift from ' . $userName;
+
             $userDeviceDetail = DB::table('user_device_details')
                 ->JOIN('astrologers', 'astrologers.userId', '=', 'user_device_details.userId')
                 ->WHERE('astrologers.id', '=', $req->astrologerId)
@@ -312,37 +318,59 @@ class GiftController extends Controller
                 ->get();
 
             if ($userDeviceDetail && count($userDeviceDetail) > 0) {
-                $astroName = isset($astrologerUserId[0]->name) ? $astrologerUserId[0]->name : "";
-                $userName = isset($userRcd[0]->name) ? $userRcd[0]->name : "";
+                FCMService::send(
+                    $userDeviceDetail,
+                    [
+                        'title' => 'Gift Received from ' . $userName,
+                        'body' => [
+                            'notificationType' => 13,
+                            'description' => $giftDesc,
+                            'icon' => asset('public/notification-icon/gift.png'),
+                            'giftId' => $req->giftId,
+                            'giftName' => $giftName,
+                            'giftAmount' => $gift[0]->amount,
+                            'userId' => $id,
+                            'userName' => $userName,
+                            'astrologerId' => $req->astrologerId,
+                        ],
+                    ]
+                );
 
+                $userPlayerIds = $userDeviceDetail->pluck('subscription_id')
+                    ->merge($userDeviceDetail->pluck('subscription_id_web'))
+                    ->filter()
+                    ->values()
+                    ->toArray();
 
-                // One signal FOr notification send
-                $oneSignalService = new OneSignalService();
-                // $userPlayerIds = $userDeviceDetail->pluck('subscription_id')->all();
-                $userPlayerIds = $userDeviceDetail->pluck('subscription_id')->merge($userDeviceDetail->pluck('subscription_id_web'))->values()->toArray();
-                $notification = [
-                    'title' => 'Hey '.$astroName.', we have a gift for you',
-                    'body' => [
-                        "notificationType" => 13,
-                        'description' => 'Hey '.$astroName.', you have received '.$gift[0]->name.' gift from '.$userName,
-                        'icon' => 'public/notification-icon/gift.png'
-                    ],
-                ];
-                // Send the push notification using the OneSignalService
-                $response = $oneSignalService->sendNotification($userPlayerIds, $notification);
-                $notification = array(
-                    'userId' => $astrologerUserId[0]->userId,
-                    'title' => 'Receive Gift',
-                    'description' => 'Hey '.$astroName.', you have received '.$gift[0]->name.' gift from '.$userName,
+                if (!empty($userPlayerIds)) {
+                    try {
+                        $oneSignalService = new OneSignalService();
+                        $oneSignalService->sendNotification($userPlayerIds, [
+                            'title' => 'Hey ' . $astroName . ', we have a gift for you',
+                            'body' => [
+                                'notificationType' => 13,
+                                'description' => $giftDesc,
+                                'icon' => 'public/notification-icon/gift.png',
+                            ],
+                        ]);
+                    } catch (\Throwable $e) {
+                        \Log::warning('OneSignal gift push failed: ' . $e->getMessage());
+                    }
+                }
+            }
+
+            if ($astroTargetUserId) {
+                DB::table('user_notifications')->insert([
+                    'userId' => $astroTargetUserId,
+                    'title' => 'Gift Received',
+                    'description' => $giftDesc,
                     'notificationId' => null,
-                    'createdBy' => $astrologerUserId[0]->userId,
-                    'modifiedBy' => $astrologerUserId[0]->userId,
-                    'notification_type' => 0,
+                    'createdBy' => $astroTargetUserId,
+                    'modifiedBy' => $astroTargetUserId,
+                    'notification_type' => 13,
                     'created_at' => Carbon::now(),
                     'updated_at' => Carbon::now(),
-
-                );
-                DB::table('user_notifications')->insert($notification);
+                ]);
             }
                 $wallet_balance = DB::table('user_wallets')
                 ->where('userId', '=', $id)
