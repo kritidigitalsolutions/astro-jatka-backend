@@ -136,7 +136,8 @@ class AstrologyApiService
     public function getChartsByStyle($kundali, array $divs, string $lang = 'en', string $style = 'north'): array
     {
         $payload = $this->buildPayload($kundali);
-        $payload['chartType'] = strtolower(trim($style)) === 'south' ? 'south' : 'north';
+        $styleNorm = strtolower(trim($style)) === 'south' ? 'south' : 'north';
+        $payload['chartType'] = $styleNorm;
         $specs = [];
         foreach ($divs as $div) {
             $chartId = $this->mapChartId($div);
@@ -147,14 +148,38 @@ class AstrologyApiService
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), (string) $div);
         }
-        return $this->retryMissingCharts($charts, $payload, $lang);
+
+        $rawPlanets = [];
+        $kpPlanets = [];
+        $hasMissing = false;
+        foreach ($charts as $svg) {
+            if (!is_string($svg) || !str_contains($svg, '<svg')) {
+                $hasMissing = true;
+                break;
+            }
+        }
+        if ($hasMissing) {
+            $pRes = $this->request('planets/extended', $payload, $lang);
+            $rawPlanets = ($pRes instanceof Response && $pRes->successful()) ? ($pRes->json() ?? []) : [];
+            $kpRes = $this->request('kp_planets', $payload, $lang);
+            $kpPlanets = ($kpRes instanceof Response && $kpRes->successful()) ? ($kpRes->json() ?? []) : [];
+        }
+
+        return $this->retryMissingCharts($charts, $payload, $lang, $styleNorm, $rawPlanets, $kpPlanets);
     }
 
     /**
-     * Retry any individual divisional chart SVGs that failed inside a large parallel pool.
+     * Retry any individual divisional chart SVGs that failed inside a large parallel pool,
+     * falling back to mathematically derived Vedic SVGs if AstrologyAPI rate-limits (429).
      */
-    private function retryMissingCharts(array $charts, array $payload, string $lang): array
-    {
+    private function retryMissingCharts(
+        array $charts,
+        array $payload,
+        string $lang,
+        string $style = 'north',
+        array $rawPlanets = [],
+        array $kpPlanets = []
+    ): array {
         $missing = [];
         foreach ($charts as $div => $svg) {
             if (!is_string($svg) || !str_contains($svg, '<svg')) {
@@ -176,6 +201,13 @@ class AstrologyApiService
                 $retried = $this->extractSvg($res->body(), $div);
                 if (str_contains($retried, '<svg')) {
                     $charts[$div] = $retried;
+                    continue;
+                }
+            }
+            if (!empty($rawPlanets)) {
+                $fallback = $this->buildFallbackChartSvg($div, $rawPlanets, $kpPlanets, $style);
+                if (str_contains($fallback, '<svg')) {
+                    $charts[$div] = $fallback;
                 }
             }
         }
@@ -350,13 +382,14 @@ class AstrologyApiService
         $rawPlanets = $this->poolJson($pool, 'planets');
         $rawPanchang = $this->poolJson($pool, 'panchang');
         $rawAstro = $this->poolJson($pool, 'astro');
+        $rawKpPlanets = $this->poolJson($pool, 'kp_planets');
         $indexedPlanets = $this->indexPlanetsByName($rawPlanets);
 
         $charts = [];
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), $div);
         }
-        $charts = $this->retryMissingCharts($charts, $payload, $lang);
+        $charts = $this->retryMissingCharts($charts, $payload, $lang, 'north', $rawPlanets, $rawKpPlanets);
 
         $ashBundle = $this->formatAshtakvarga(
             $this->poolJson($pool, 'sarv'),
@@ -1274,6 +1307,259 @@ class AstrologyApiService
             return $svg;
         }
         return "No SVG found for div {$div}";
+    }
+
+    /**
+     * Render an accurate North or South Indian SVG chart from live planets/KP data
+     * when horo_chart_image hits API rate limiting (429).
+     */
+    private function buildFallbackChartSvg(
+        string $div,
+        array $rawPlanets,
+        array $kpPlanets = [],
+        string $style = 'north'
+    ): string {
+        $indexed = $this->indexPlanetsByName($rawPlanets);
+        $vedicOrder = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
+        $upperDiv = strtoupper(trim($div));
+
+        $signNumFor = function (string $signName): int {
+            $idx = array_search(strtolower(trim($signName)), self::SIGN_ORDER, true);
+            return ($idx === false) ? 1 : ($idx + 1); // 1..12
+        };
+
+        $vargaSign = function (float $fullDeg, int $n) use ($signNumFor): int {
+            $fullDeg = fmod(fmod($fullDeg, 360.0) + 360.0, 360.0);
+            $rasi = (int) floor($fullDeg / 30.0) + 1; // 1..12
+            $degInSign = fmod($fullDeg, 30.0);
+            $isOdd = ($rasi % 2) === 1;
+            $modality = ($rasi - 1) % 3; // 0=movable, 1=fixed, 2=dual
+
+            switch ($n) {
+                case 1:
+                    return $rasi;
+                case 2: // Hora
+                    return ($isOdd ? ($degInSign < 15.0 ? 5 : 4) : ($degInSign < 15.0 ? 4 : 5));
+                case 3: // Drekkana
+                    $part = min(2, (int) floor($degInSign / 10.0));
+                    return (($rasi - 1 + $part * 4) % 12) + 1;
+                case 4: // Chaturthamsa
+                    $part = min(3, (int) floor($degInSign / 7.5));
+                    return (($rasi - 1 + $part * 3) % 12) + 1;
+                case 7: // Saptamsa
+                    $part = min(6, (int) floor($degInSign / (30.0 / 7.0)));
+                    $start = $isOdd ? $rasi : (($rasi + 5) % 12) + 1;
+                    return (($start - 1 + $part) % 12) + 1;
+                case 9: // Navamsa
+                    $part = min(8, (int) floor($degInSign / (30.0 / 9.0)));
+                    $navStart = [1, 10, 7, 4, 1, 10, 7, 4, 1, 10, 7, 4][$rasi - 1];
+                    return (($navStart - 1 + $part) % 12) + 1;
+                case 10: // Dasamsa
+                    $part = min(9, (int) floor($degInSign / 3.0));
+                    $start = $isOdd ? $rasi : (($rasi + 8) % 12) + 1;
+                    return (($start - 1 + $part) % 12) + 1;
+                case 12: // Dwadasamsa
+                    $part = min(11, (int) floor($degInSign / 2.5));
+                    return (($rasi - 1 + $part) % 12) + 1;
+                case 16: // Shodasamsa
+                    $part = min(15, (int) floor($degInSign / (30.0 / 16.0)));
+                    $start = [1, 5, 9][$modality];
+                    return (($start - 1 + $part) % 12) + 1;
+                case 20: // Vimsamsa
+                    $part = min(19, (int) floor($degInSign / 1.5));
+                    $start = [1, 9, 5][$modality];
+                    return (($start - 1 + $part) % 12) + 1;
+                case 24: // Chaturvimsamsa
+                    $part = min(23, (int) floor($degInSign / 1.25));
+                    $start = $isOdd ? 5 : 4;
+                    return (($start - 1 + $part) % 12) + 1;
+                case 27: // Nakshatramsa
+                    $part = min(26, (int) floor($degInSign / (30.0 / 27.0)));
+                    $el = ($rasi - 1) % 4;
+                    $start = [1, 4, 7, 10][$el];
+                    return (($start - 1 + $part) % 12) + 1;
+                case 30: // Trimsamsa
+                    $tableOdd = [[5, 1], [10, 11], [18, 9], [25, 3], [30, 7]];
+                    $tableEven = [[5, 2], [12, 6], [20, 12], [25, 10], [30, 8]];
+                    foreach (($isOdd ? $tableOdd : $tableEven) as [$lim, $s]) {
+                        if ($degInSign <= $lim) return $s;
+                    }
+                    return $rasi;
+                case 40: // Khavedamsa
+                    $part = min(39, (int) floor($degInSign / 0.75));
+                    $start = $isOdd ? 1 : 7;
+                    return (($start - 1 + $part) % 12) + 1;
+                case 45: // Akshavedamsa
+                    $part = min(44, (int) floor($degInSign / (30.0 / 45.0)));
+                    $start = [1, 5, 9][$modality];
+                    return (($start - 1 + $part) % 12) + 1;
+                case 60: // Shastyamsa
+                    $part = min(59, (int) floor($degInSign / 0.5));
+                    return (($rasi - 1 + $part) % 12) + 1;
+                default: // Generic Parashari (D5, D6, D8, D11, etc.)
+                    $part = (int) floor($degInSign / (30.0 / max(1, $n)));
+                    return (($rasi - 1 + $part) % 12) + 1;
+            }
+        };
+
+        $ascData = $indexed['Ascendant'] ?? null;
+        if (!$ascData) {
+            return "No SVG found for div {$div}";
+        }
+        $ascDeg = (float) ($ascData['fullDegree'] ?? (($signNumFor($ascData['sign'] ?? 'Aries') - 1) * 30.0));
+        $ascSign = $signNumFor($ascData['sign'] ?? 'Aries');
+
+        // Determine house 1..12 sign numbers & planet placement per house/sign
+        $houseSigns = [];
+        $housePlanets = array_fill(1, 12, []);
+
+        if ($upperDiv === 'MOON') {
+            $moonSign = $signNumFor($indexed['Moon']['sign'] ?? $ascData['sign'] ?? 'Aries');
+            $ascSign = $moonSign;
+            for ($h = 1; $h <= 12; $h++) {
+                $houseSigns[$h] = (($moonSign - 1 + $h - 1) % 12) + 1;
+            }
+            foreach ($vedicOrder as $pName) {
+                if (isset($indexed[$pName])) {
+                    $pSign = $signNumFor($indexed[$pName]['sign'] ?? 'Aries');
+                    $h = (($pSign - $moonSign + 12) % 12) + 1;
+                    $housePlanets[$h][] = self::PLANET_SHORT_NAMES[$pName] ?? substr($pName, 0, 2);
+                }
+            }
+        } elseif ($upperDiv === 'SUN') {
+            $sunSign = $signNumFor($indexed['Sun']['sign'] ?? $ascData['sign'] ?? 'Aries');
+            $ascSign = $sunSign;
+            for ($h = 1; $h <= 12; $h++) {
+                $houseSigns[$h] = (($sunSign - 1 + $h - 1) % 12) + 1;
+            }
+            foreach ($vedicOrder as $pName) {
+                if (isset($indexed[$pName])) {
+                    $pSign = $signNumFor($indexed[$pName]['sign'] ?? 'Aries');
+                    $h = (($pSign - $sunSign + 12) % 12) + 1;
+                    $housePlanets[$h][] = self::PLANET_SHORT_NAMES[$pName] ?? substr($pName, 0, 2);
+                }
+            }
+        } elseif ($upperDiv === 'KP_CHALIT' && !empty($kpPlanets)) {
+            for ($h = 1; $h <= 12; $h++) {
+                $houseSigns[$h] = (($ascSign - 1 + $h - 1) % 12) + 1;
+            }
+            foreach ($kpPlanets as $kp) {
+                if (!is_array($kp)) continue;
+                $name = ucfirst(strtolower(trim((string) ($kp['planet_name'] ?? ($kp['name'] ?? '')))));
+                if ($name === 'Ascendant' || !isset(self::PLANET_SHORT_NAMES[$name])) continue;
+                $h = (int) ($kp['house'] ?? ($kp['house_id'] ?? 1));
+                $h = max(1, min(12, $h));
+                $housePlanets[$h][] = self::PLANET_SHORT_NAMES[$name];
+            }
+        } elseif ($upperDiv === 'CHALIT') {
+            for ($h = 1; $h <= 12; $h++) {
+                $houseSigns[$h] = (($ascSign - 1 + $h - 1) % 12) + 1;
+            }
+            foreach ($vedicOrder as $pName) {
+                if (!isset($indexed[$pName])) continue;
+                $pDeg = (float) ($indexed[$pName]['fullDegree'] ?? 0);
+                $diff = fmod(($pDeg - $ascDeg + 360.0 + 15.0), 360.0);
+                $h = ((int) floor($diff / 30.0)) + 1;
+                $h = max(1, min(12, $h));
+                $housePlanets[$h][] = self::PLANET_SHORT_NAMES[$pName];
+            }
+        } else {
+            $n = 1;
+            if (preg_match('/^D(\d+)$/', $upperDiv, $dm)) {
+                $n = (int) $dm[1];
+            }
+            $ascVargaSign = $vargaSign($ascDeg, $n);
+            $ascSign = $ascVargaSign;
+            for ($h = 1; $h <= 12; $h++) {
+                $houseSigns[$h] = (($ascVargaSign - 1 + $h - 1) % 12) + 1;
+            }
+            foreach ($vedicOrder as $pName) {
+                if (!isset($indexed[$pName])) continue;
+                $pDeg = (float) ($indexed[$pName]['fullDegree'] ?? (($signNumFor($indexed[$pName]['sign'] ?? 'Aries') - 1) * 30.0));
+                $pVargaSign = $vargaSign($pDeg, $n);
+                $h = (($pVargaSign - $ascVargaSign + 12) % 12) + 1;
+                $housePlanets[$h][] = self::PLANET_SHORT_NAMES[$pName];
+            }
+        }
+
+        if ($style === 'south') {
+            // South Indian 4x4 grid mapping sign number 1..12 -> box bounds
+            $southBoxes = [
+                12 => [0, 0], 1 => [87.5, 0], 2 => [175, 0], 3 => [262.5, 0],
+                11 => [0, 87.5], 4 => [262.5, 87.5],
+                10 => [0, 175], 5 => [262.5, 175],
+                9 => [0, 262.5], 8 => [87.5, 262.5], 7 => [175, 262.5], 6 => [262.5, 262.5],
+            ];
+            $svg = '<svg viewBox="0 0 350 350" width="350" height="350" id="chartSvg" xmlns="http://www.w3.org/2000/svg">'
+                . '<rect x="0" y="0" width="350" height="350" stroke="black" stroke-width="3" fill="none"></rect>'
+                . '<line x1="87.5" y1="0" x2="87.5" y2="350" stroke-width="2" stroke="black"></line>'
+                . '<line x1="262.5" y1="0" x2="262.5" y2="350" stroke-width="2" stroke="black"></line>'
+                . '<line x1="0" y1="87.5" x2="350" y2="87.5" stroke-width="2" stroke="black"></line>'
+                . '<line x1="0" y1="262.5" x2="350" y2="262.5" stroke-width="2" stroke="black"></line>'
+                . '<line x1="0" y1="175" x2="87.5" y2="175" stroke-width="2" stroke="black"></line>'
+                . '<line x1="262.5" y1="175" x2="350" y2="175" stroke-width="2" stroke="black"></line>'
+                . '<line x1="175" y1="0" x2="175" y2="87.5" stroke-width="2" stroke="black"></line>'
+                . '<line x1="175" y1="262.5" x2="175" y2="350" stroke-width="2" stroke="black"></line>';
+
+            for ($h = 1; $h <= 12; $h++) {
+                $sNum = $houseSigns[$h];
+                [$bx, $by] = $southBoxes[$sNum];
+                foreach ($housePlanets[$h] as $idx => $short) {
+                    $col = $idx % 2;
+                    $row = intdiv($idx, 2);
+                    $tx = $bx + 10 + ($col * 36);
+                    $ty = $by + 24 + ($row * 18);
+                    $svg .= '<text font-size="13.5" x="' . $tx . '" y="' . $ty . '" style="fill: black;">' . htmlspecialchars($short, ENT_XML1) . '</text>';
+                }
+                if ($h === 1) {
+                    $svg .= '<text font-size="14" x="' . ($bx + 80) . '" y="' . ($by + 80) . '" text-anchor="end" style="fill: blue;">Asc</text>';
+                }
+            }
+            return $svg . '</svg>';
+        }
+
+        // North Indian 12-house diamond SVG (exact AstrologyAPI coordinates)
+        $houseSignCoords = [
+            1 => [175, 160], 2 => [92.5, 76], 3 => [67.75, 99.1], 4 => [147.5, 179.95],
+            5 => [64.4, 265.75], 6 => [82.6, 282.3], 7 => [168.4, 199.8], 8 => [249.25, 277.3],
+            9 => [274, 257.5], 10 => [190.55, 179.95], 11 => [274, 97.45], 12 => [249.25, 76],
+        ];
+        $housePlanetCenters = [
+            1 => [175, 92], 2 => [92.5, 36], 3 => [36, 92.5], 4 => [92.5, 175],
+            5 => [36, 257.5], 6 => [92.5, 314], 7 => [175, 257.5], 8 => [257.5, 314],
+            9 => [314, 257.5], 10 => [257.5, 175], 11 => [314, 92.5], 12 => [257.5, 36],
+        ];
+
+        $svg = '<svg viewBox="0 0 350 350" width="350" height="350" id="chartSvg" xmlns="http://www.w3.org/2000/svg"><g class="slice">'
+            . '<path d="M10,10L175,10L92.5,92.5L10,10" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M175,10L340,10L257.5,92.5L175,10" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M92.5,92.5L10,175L10,10" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M92.5,92.5L175,175L257.5,92.5L175,10" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M257.5,92.5L340,175L340,10" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M92.5,92.5L175,175L92.5,257.5L10,175" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M257.5,92.5L340,175L257.5,257.5L175,175" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M92.5,257.5L10,340L10,175" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M175,175L257.5,257.5L175,340L92.5,257.5" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M340,175L340,340L257.5,257.5" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M92.5,257.5L175,340L10,340" stroke="black" stroke-width="1" fill="none"></path>'
+            . '<path d="M257.5,257.5L340,340L175,340" stroke="black" stroke-width="1" fill="none"></path>';
+
+        for ($h = 1; $h <= 12; $h++) {
+            [$sx, $sy] = $houseSignCoords[$h];
+            $svg .= '<text font-size="14" text-anchor="middle" x="' . $sx . '" y="' . $sy . '" style="fill: black;">' . $houseSigns[$h] . '</text>';
+
+            $pList = $housePlanets[$h];
+            if (!empty($pList)) {
+                [$cx, $cy] = $housePlanetCenters[$h];
+                $lines = array_chunk($pList, 3);
+                $startY = $cy - ((count($lines) - 1) * 9);
+                foreach ($lines as $lIdx => $chunk) {
+                    $svg .= '<text font-size="13" text-anchor="middle" x="' . $cx . '" y="' . ($startY + $lIdx * 17) . '" style="fill: black;">' . htmlspecialchars(implode(' ', $chunk), ENT_XML1) . '</text>';
+                }
+            }
+        }
+
+        return $svg . '</g></svg>';
     }
 
     private function normalizeLanguage(string $lang): string
