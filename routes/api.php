@@ -388,6 +388,7 @@ Route::post('callRequest/acceptCallRequest', [CallRequestController::class, 'acc
 Route::post('callRequest/rejectCallRequest', [CallRequestController::class, 'rejectCallRequestFromCustomer'])->name('api.rejectCallRequestFromCustomer');
 Route::post('storeCallRecording', [CallRequestController::class, 'storeCallRecording']);
 Route::post('getCallById', [CallRequestController::class, 'getCallById']);
+Route::post('getChatById', [ChatRequestController::class, 'getChatById']);
 //userOrder
 Route::post('userOrder/add', [UserOrderController::class, 'addUserOrder'])->name('api.addUserOrder');
 Route::post('userOrder/cancel', [UserOrderController::class, 'cancelOrder'])->name('api.cancelOrder');

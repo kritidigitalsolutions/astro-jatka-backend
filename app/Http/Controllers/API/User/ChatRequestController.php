@@ -200,6 +200,7 @@ class ChatRequestController extends Controller
             }
             return response()->json([
                 'message' => 'Chat Request add successfully',
+                'chatId' => $chatRequest->id,
                 'status' => 200,
             ], 200);
         } catch (\Exception$e) {
@@ -211,7 +212,41 @@ class ChatRequestController extends Controller
         }
     }
 
-        public function addRandomChatRequest(Request $request)
+    public function getChatById(Request $req)
+    {
+        try {
+            $chatId = $req->input('chatId') ?? $req->input('id');
+            $chatData = DB::table('chatrequest')
+                ->join('astrologers', 'astrologers.id', '=', 'chatrequest.astrologerId')
+                ->leftJoin('user_device_details', 'user_device_details.userId', '=', 'astrologers.userId')
+                ->leftJoin('user_wallets', 'user_wallets.userId', '=', 'chatrequest.userId')
+                ->select(
+                    'chatrequest.*',
+                    'chatrequest.chatId as firebaseChatId',
+                    'astrologers.name as astrologerName',
+                    'astrologers.profileImage as astrologerProfile',
+                    'astrologers.charge',
+                    'user_device_details.fcmToken',
+                    'user_device_details.subscription_id',
+                    'user_wallets.amount as walletamount'
+                )
+                ->where('chatrequest.id', '=', $chatId)
+                ->get();
+
+            return response()->json([
+                'recordList' => $chatData,
+                'status' => 200,
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'status' => 500,
+                'error' => false,
+            ], 500);
+        }
+    }
+
+    public function addRandomChatRequest(Request $request)
     {
         try {
             // Check if user is authenticated
@@ -559,7 +594,7 @@ class ChatRequestController extends Controller
             }
             $chatRequest = ChatRequest::find($req->chatId);
 
-            if($chatRequest->chatStatus!='Pending'){
+            if(!$chatRequest || $chatRequest->chatStatus!='Pending'){
                  return response()->json([
                     'messge' => 'Request Time Out',
                     'status' => 400,
