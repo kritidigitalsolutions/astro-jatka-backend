@@ -72,7 +72,7 @@ class ProcessBulkNotifications implements ShouldQueue
                 ->orderBy('user_device_details.userId')  // Required for chunk()
                 ->chunk($this->batchSize, function ($users) use ($notificationData) {
                     $userIds = $users->pluck('userId')->toArray();
-                    SendBatchNotificationJob::dispatch($notificationData, $userIds, $this->authUserId);
+                    SendBatchNotificationJob::dispatchSync($notificationData, $userIds, $this->authUserId);
                 });
         }
         // CASE 3: Never Recharged
@@ -90,7 +90,7 @@ class ProcessBulkNotifications implements ShouldQueue
                 ->orderBy('user_device_details.userId')  // Required for chunk()
                 ->chunk($this->batchSize, function ($users) use ($notificationData) {
                     $userIds = $users->pluck('userId')->toArray();
-                    SendBatchNotificationJob::dispatch($notificationData, $userIds, $this->authUserId);
+                    SendBatchNotificationJob::dispatchSync($notificationData, $userIds, $this->authUserId);
                 });
         }
         // CASE 4: Not Used Free Chat/Call
@@ -114,7 +114,7 @@ class ProcessBulkNotifications implements ShouldQueue
                 ->orderBy('user_device_details.userId')  // Required for chunk()
                 ->chunk($this->batchSize, function ($users) use ($notificationData) {
                     $userIds = $users->pluck('userId')->toArray();
-                    SendBatchNotificationJob::dispatch($notificationData, $userIds, $this->authUserId);
+                    SendBatchNotificationJob::dispatchSync($notificationData, $userIds, $this->authUserId);
                 });
         }
         // CASE 5: All Users
@@ -124,7 +124,7 @@ class ProcessBulkNotifications implements ShouldQueue
                 ->orderBy('userId')  // Required for chunk()
                 ->chunk($this->batchSize, function ($users) use ($notificationData) {
                     $userIds = $users->pluck('userId')->toArray();
-                    SendBatchNotificationJob::dispatch($notificationData, $userIds, $this->authUserId);
+                    SendBatchNotificationJob::dispatchSync($notificationData, $userIds, $this->authUserId);
                 });
         }
     }
@@ -138,7 +138,7 @@ class ProcessBulkNotifications implements ShouldQueue
         $batches = array_chunk($userIds, $this->batchSize);
 
         foreach ($batches as $batch) {
-            SendBatchNotificationJob::dispatch($notificationData, $batch, $this->authUserId);
+            SendBatchNotificationJob::dispatchSync($notificationData, $batch, $this->authUserId);
         }
     }
 }

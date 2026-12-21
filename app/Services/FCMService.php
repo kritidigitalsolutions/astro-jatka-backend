@@ -70,22 +70,45 @@ class FCMService
         }
 
         // Build all payloads
+        $title = (string) ($notification['title'] ?? '');
+        $description = (string) ($notification['body']['description'] ?? '');
+        $isSilent = !empty($notification['silent'])
+            || !empty($notification['content_available'])
+            || in_array($title, ['Start simple call timer', 'End simple call timer'], true);
+
         $payloads = [];
         foreach ($tokens as $token) {
-            $payloads[] = json_encode([
-                'message' => [
-                    'token' => $token,
-                    'data' => [
-                        'title' => $notification['title'] ?? '',
-                        'description' => $notification['body']['description'] ?? '',
-                        'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
-                        'body' => json_encode($notification['body']),
-                    ],
-                    'android' => [
-                        'priority' => 'high',
-                    ],
+            $message = [
+                'token' => $token,
+                'data' => [
+                    'title' => $title,
+                    'description' => $description,
+                    'click_action' => 'FLUTTER_NOTIFICATION_CLICK',
+                    'body' => json_encode($notification['body'] ?? []),
                 ],
-            ]);
+                'android' => [
+                    'priority' => 'high',
+                ],
+            ];
+
+            if (!$isSilent && ($title !== '' || $description !== '')) {
+                $message['notification'] = [
+                    'title' => $title !== '' ? $title : 'Astro Jatakamitra',
+                    'body' => $description !== '' ? $description : $title,
+                ];
+                $message['android']['notification'] = [
+                    'sound' => 'default',
+                ];
+                $message['apns'] = [
+                    'payload' => [
+                        'aps' => [
+                            'sound' => 'default',
+                        ],
+                    ],
+                ];
+            }
+
+            $payloads[] = json_encode(['message' => $message]);
         }
 
         // Send in parallel batches using curl_multi

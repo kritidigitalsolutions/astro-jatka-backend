@@ -176,12 +176,11 @@ class NotificationController extends Controller
 
             $authUserId = 1;  // Or Auth::id();
 
-            // Dispatch the Master Job
-            // This takes milliseconds to execute
-            ProcessBulkNotifications::dispatch($requestData, $authUserId);
+            // Execute immediately so shared hosting without queue:work still delivers pushes
+            ProcessBulkNotifications::dispatchSync($requestData, $authUserId);
 
             return response()->json([
-                'success' => ['Notifications have been queued and are processing in the background.'],
+                'success' => ['Notifications sent successfully.'],
             ]);
         } catch (\Exception $e) {
             return response()->json(['error' => [$e->getMessage()]]);
