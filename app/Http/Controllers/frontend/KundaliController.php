@@ -229,6 +229,20 @@ class KundaliController extends Controller
             'token' => $token,
         ])->json();
 
+        if (authcheck() && empty($getkundali['recordList'])) {
+            $localKundalis = \App\Models\UserModel\Kundali::where('createdBy', authcheck()['id'])
+                ->where('forMatch', 0)
+                ->where('isDelete', 0)
+                ->orderByDesc('created_at')
+                ->get()
+                ->toArray();
+            $getkundali = [
+                'recordList' => $localKundalis,
+                'status' => 200,
+                'totalRecords' => count($localKundalis),
+            ];
+        }
+
         $getsystemflag = Http::withoutVerifying()->post(url('/') . '/api/getSystemFlag', [
             'token' => $token,
         ])->json();

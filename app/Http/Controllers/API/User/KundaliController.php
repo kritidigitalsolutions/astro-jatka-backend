@@ -471,19 +471,15 @@ class KundaliController extends Controller
 
             $kundali = Kundali::query();
             $kundali->where('createdBy', '=', $id)->where('forMatch', 0)->orderByDesc('created_at');
-            $kundaliCount = Kundali::query();
-            $kundaliCount
-                ->where('createdBy', '=', $id)
-                ->where('forMatch', 0)
-                ->count();
             if ($s = $req->input(key: 's')) {
                 $kundali->whereRaw(sql: "name LIKE '%" . $s . "%' ");
             }
+            $kundaliList = $kundali->get();
 
             return response()->json([
-                'recordList' => $kundali->get(),
+                'recordList' => $kundaliList,
                 'status' => 200,
-                'totalRecords' => $id,
+                'totalRecords' => $kundaliList->count(),
                 'kundliList' => []
             ], 200);
         } catch (\Exception $e) {

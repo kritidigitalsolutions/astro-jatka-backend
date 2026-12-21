@@ -958,14 +958,61 @@ class AstrologyApiService
 
     private function formatKpBundle(array $kpPlanets, array $kpCusps, array $kpHouseSig, array $kpPlanetSig): array
     {
+        $mapKpRow = function (array $row): array {
+            $signLord = $row['sign_lord'] ?? ($row['signLord'] ?? null);
+            $nakshatraLord = $row['nakshatra_lord'] ?? ($row['nakshatraLord'] ?? null);
+            $subLord = $row['sub_lord'] ?? ($row['subLord'] ?? null);
+            $subSubLord = $row['sub_sub_lord'] ?? ($row['subSubLord'] ?? null);
+            $planetName = $row['planet_name'] ?? ($row['name'] ?? ($row['full_name'] ?? null));
+
+            if ($signLord !== null) {
+                $row['sign_lord'] = $signLord;
+                $row['signLord'] = $signLord;
+            }
+            if ($nakshatraLord !== null) {
+                $row['nakshatra_lord'] = $nakshatraLord;
+                $row['nakshatraLord'] = $nakshatraLord;
+            }
+            if ($subLord !== null) {
+                $row['sub_lord'] = $subLord;
+                $row['subLord'] = $subLord;
+            }
+            if ($subSubLord !== null) {
+                $row['sub_sub_lord'] = $subSubLord;
+                $row['subSubLord'] = $subSubLord;
+            }
+            if ($planetName !== null) {
+                $row['planet_name'] = $planetName;
+                $row['name'] = $row['name'] ?? $planetName;
+                $row['full_name'] = $row['full_name'] ?? $planetName;
+            }
+            if (isset($row['degree'])) {
+                $row['global_degree'] = $row['global_degree'] ?? $row['degree'];
+            }
+            if (isset($row['norm_degree'])) {
+                $row['local_degree'] = $row['local_degree'] ?? $row['norm_degree'];
+            }
+            if (isset($row['house_id'])) {
+                $row['house'] = $row['house'] ?? $row['house_id'];
+            }
+            if (isset($row['cusp_full_degree'])) {
+                $row['global_degree'] = $row['global_degree'] ?? $row['cusp_full_degree'];
+                $row['degree'] = $row['degree'] ?? $row['cusp_full_degree'];
+            }
+            return $row;
+        };
+
+        $planetsOut = array_map(fn ($item) => is_array($item) ? $mapKpRow($item) : $item, array_values($kpPlanets));
+        $cuspsOut = array_map(fn ($item) => is_array($item) ? $mapKpRow($item) : $item, array_values($kpCusps));
+
         return [
             'kpPlanets' => [
-                'status' => !empty($kpPlanets) ? 200 : 404,
-                'response' => array_values($kpPlanets),
+                'status' => !empty($planetsOut) ? 200 : 404,
+                'response' => $planetsOut,
             ],
             'kpHouseCusps' => [
-                'status' => !empty($kpCusps) ? 200 : 404,
-                'response' => array_values($kpCusps),
+                'status' => !empty($cuspsOut) ? 200 : 404,
+                'response' => $cuspsOut,
             ],
             'kpHouseSignificator' => [
                 'status' => !empty($kpHouseSig) ? 200 : 404,
