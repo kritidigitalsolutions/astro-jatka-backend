@@ -1245,18 +1245,18 @@ setInterval(function () {
 
         $(document).ready(function() {
             $('.astrostory').on('click', function() {
-                var astrologerId = "{{ $astrologerId }}";
-                var astrologerName = "{{ $user->name }}";
-                var astrologerProfile = "/{{ $user->profile }}";
+                var astrologerId = "{{ $astrologerId ?? '' }}";
+                var astrologerName = "{{ is_object($user) ? ($user->name ?? 'Astrologer') : 'Astrologer' }}";
+                var astrologerProfile = "{{ is_object($user) && !empty($user->profile) ? (Str::startsWith($user->profile, ['http://','https://']) ? $user->profile : asset($user->profile)) : asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
                 // console.log(astrologerProfile);
 
                 if (!astrologerProfile) {
                     astrologerProfile =
-                        'public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png';
+                        "{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}";
                 }
                 // Make an AJAX request to get the stories
                 $.ajax({
-                    url: '/astrologer/' + astrologerId + '/stories',
+                    url: "{{ url('/astrologer') }}/" + astrologerId + '/stories',
                     method: 'GET',
                     success: function(response) {
                         openStoryModal(response, astrologerName, astrologerProfile);
