@@ -48,7 +48,32 @@ class ChatController extends Controller
         $currency = $getsystemflag->where('name', 'currencySymbol')->first();
 
         $currentDatetime = \Carbon\Carbon::now();
-        $pujalists = Puja::where('puja_status', 1)->where('puja_start_datetime','>',$currentDatetime)->where('isAdminApproved','Approved')->where('created_by','astrologer')->get();
+        $astroIdForPuja = astroauthcheck()['astrologerId'] ?? null;
+        $basePujaQuery = function () use ($astroIdForPuja) {
+            return Puja::where('puja_status', 1)
+                ->where('isAdminApproved', 'Approved')
+                ->where(function ($q) use ($astroIdForPuja) {
+                    $q->where('created_by', 'admin')
+                        ->orWhere(function ($q2) use ($astroIdForPuja) {
+                            $q2->where('created_by', 'astrologer');
+                            if ($astroIdForPuja) {
+                                $q2->where('astrologerId', $astroIdForPuja);
+                            }
+                        });
+                });
+        };
+
+        $pujalists = $basePujaQuery()
+            ->where(function ($q) use ($currentDatetime) {
+                $q->where('puja_start_datetime', '>', $currentDatetime)
+                    ->orWhereNull('puja_start_datetime');
+            })
+            ->orderBy('id', 'DESC')
+            ->get();
+
+        if ($pujalists->isEmpty()) {
+            $pujalists = $basePujaQuery()->orderBy('id', 'DESC')->get();
+        }
 
 
         return view('frontend.astrologers.pages.astrologer-chatpage', [

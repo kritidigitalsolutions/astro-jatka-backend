@@ -273,6 +273,50 @@
     max-height: 57vh !important;
 }
 
+.chat-upload-preview {
+    position: relative;
+    display: inline-block;
+    border-radius: 10px;
+    overflow: hidden;
+    max-width: 240px;
+}
+
+.chat-upload-preview img {
+    display: block;
+    max-height: 220px;
+    width: auto;
+    filter: brightness(0.55);
+}
+
+.chat-upload-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    gap: 6px;
+}
+
+.chat-upload-spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #25d366;
+    border-radius: 50%;
+    animation: chatUploadSpin 0.8s linear infinite;
+}
+
+@keyframes chatUploadSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
 /* Dark Mode Obsidian & Gold Chat Theme (WCAG >= 4.5:1) */
 body.home-dark-mode main.content {
     background: transparent !important;
@@ -884,7 +928,7 @@ body.home-dark-mode #intake label {
             // Generate a unique ID for the message
             const messageId = chatRef.doc().id;
 
-            chatRef.doc(messageId).set({
+            return chatRef.doc(messageId).set({
                     id: null,
                     createdAt: timestamp,
                     invitationAcceptDecline: null,
@@ -954,38 +998,92 @@ body.home-dark-mode #intake label {
                 }
             // --------------------end-defaulter-message-store----------------------------------------------
 
+                const sendBtn = $('#sendButton');
+                if (sendBtn.data('uploading')) {
+                    return;
+                }
+
                 const messageInput = $(this).closest('.input-group').find('.form-control');
-                // console.log('Input field value:', messageInput.val());
-
                 const message = messageInput.val() ? messageInput.val().trim() : '';
-                // console.log('Trimmed message:', message);
-
                 const fileInput = $(this).closest('.input-group').find('#fileInput')[0];
                 const file = fileInput.files[0]; // Get the selected file
 
-                if (message !== '' || file) { // Check if message or file is not empty
-                    console.log('Message or file is not empty');
-
-                    // Check if file is present, if so, upload it to Firebase Storage
+                if (message !== '' || file) {
                     if (file) {
+                        // Clear inputs immediately so repeated clicks cannot duplicate the upload
+                        messageInput.val('');
+                        fileInput.value = '';
+                        sendBtn.data('uploading', true).prop('disabled', true)
+                            .html('<span class="spinner-border spinner-border-sm mr-1"></span>Sending...');
+
+                        const pendingId = 'pending-upload-' + Date.now();
+                        const isImageFile = file.type && file.type.startsWith('image/');
+                        const previewUrl = isImageFile ? URL.createObjectURL(file) : null;
+                        const chatMessagesContainer = document.querySelector('.chat-messages');
+                        const pendingEl = document.createElement('div');
+                        pendingEl.id = pendingId;
+                        pendingEl.className = 'chat-message chat-message-right';
+                        pendingEl.innerHTML = `
+                            <div class="message-user-right-img">
+                                <strong>You</strong>
+                                <small>Sending...</small>
+                            </div>
+                            <div class="message-user-right-text">
+                                ${isImageFile
+                                    ? `<div class="chat-upload-preview">
+                                            <img src="${previewUrl}" alt="Uploading">
+                                            <div class="chat-upload-overlay">
+                                                <div class="chat-upload-spinner"></div>
+                                                <span class="upload-pct">0%</span>
+                                            </div>
+                                       </div>`
+                                    : `<div class="d-flex align-items-center" style="gap:8px;">
+                                            <span class="spinner-border spinner-border-sm"></span>
+                                            <span>Uploading ${file.name} (<span class="upload-pct">0%</span>)</span>
+                                       </div>`}
+                            </div>`;
+                        chatMessagesContainer.appendChild(pendingEl);
+                        scrollToBottom();
+
                         const storageRef = firebase.storage().ref();
-                        const fileName = `${astrologerId}_${userId}/${file.name}`;
+                        const fileName = `${astrologerId}_${userId}/${Date.now()}_${file.name}`;
                         const fileRef = storageRef.child(fileName);
+                        const uploadTask = fileRef.put(file);
 
-                        fileRef.put(file).then((snapshot) => {
-                            console.log('File uploaded successfully');
-                            snapshot.ref.getDownloadURL().then((downloadURL) => {
-                                // console.log('File download URL:', downloadURL);
-                                // Send the message as null when a file is attached
-                                sendMessage(userId, astrologerId, null, false,
-                                    downloadURL); // Pass download URL to sendMessage
-                                messageInput.val('');
-                                fileInput.value = ''; // Clear file input after sending
-                            });
-                        }).catch((error) => {
-                            console.error('Error uploading file:', error);
-                        });
-
+                        uploadTask.on(
+                            'state_changed',
+                            (snapshot) => {
+                                const pct = snapshot.totalBytes > 0
+                                    ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
+                                    : 0;
+                                const pctEl = pendingEl.querySelector('.upload-pct');
+                                if (pctEl) pctEl.textContent = pct + '%';
+                            },
+                            (error) => {
+                                console.error('Error uploading file:', error);
+                                if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                pendingEl.remove();
+                                sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                toastr.error('File upload failed. Please try again.');
+                            },
+                            () => {
+                                uploadTask.snapshot.ref.getDownloadURL().then((downloadURL) => {
+                                    Promise.resolve(sendMessage(userId, astrologerId, null, false, downloadURL))
+                                        .finally(() => {
+                                            if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                            pendingEl.remove();
+                                            sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                            scrollToBottom();
+                                        });
+                                }).catch((error) => {
+                                    console.error('Error getting download URL:', error);
+                                    if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                    pendingEl.remove();
+                                    sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                    toastr.error('Failed to send attachment.');
+                                });
+                            }
+                        );
                     } else {
                         // If no file, simply send the message
                         sendMessage(userId, astrologerId, message, false,

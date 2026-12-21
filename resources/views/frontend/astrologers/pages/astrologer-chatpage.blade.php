@@ -476,6 +476,50 @@
             height: auto !important;
         }
     }
+
+    .chat-upload-preview {
+        position: relative;
+        display: inline-block;
+        border-radius: 10px;
+        overflow: hidden;
+        max-width: 240px;
+    }
+
+    .chat-upload-preview img {
+        display: block;
+        max-height: 220px;
+        width: auto;
+        filter: brightness(0.55);
+    }
+
+    .chat-upload-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.35);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        gap: 6px;
+    }
+
+    .chat-upload-spinner {
+        width: 34px;
+        height: 34px;
+        border: 3px solid rgba(255, 255, 255, 0.35);
+        border-top-color: #25d366;
+        border-radius: 50%;
+        animation: chatUploadSpin 0.8s linear infinite;
+    }
+
+    @keyframes chatUploadSpin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
 </style>
 
 @section('content')
@@ -602,26 +646,32 @@
                         </div>
 
                         <div class="bg-white text-center p-2">
-                            <div id="loadPujaItems" class="loadGiftItems d-flex flex-wrap" style="height: 400px;">
-                                @foreach ($pujalists as $puja)
+                            <div id="loadPujaItems" class="loadGiftItems d-flex flex-wrap" style="max-height: 400px; overflow-y: auto;">
+                                @forelse ($pujalists as $puja)
 
                                 <?php
-                                $images = $puja->puja_images;
-                                $firstImage = !empty($images) ? $images[0] : 'path/to/default/image.jpg';
-
+                                $images = is_string($puja->puja_images) ? json_decode($puja->puja_images, true) : $puja->puja_images;
+                                $firstImage = (!empty($images) && !empty($images[0])) ? $images[0] : 'public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png';
+                                $firstImageUrl = \Illuminate\Support\Str::startsWith($firstImage, ['http://', 'https://']) ? $firstImage : asset($firstImage);
                                 ?>
                                     <div class="loadGiftItem d-flex align-items-center justify-content-center"
                                         id="user-puja-{{ $puja->id }}" style="height: 150px;width: 50%;">
                                         <a href="javascript:void(0)"
                                             onclick="copyPujaReferralLink({{ $puja->id }}, {{ $userId }}, {{ $astrologerId }}, '{{ url('puja-details/' . $puja->slug) }}')"
                                             style="width:100%;height:100%;max-width:100%;">
-                                            <img src="{{ asset($firstImage) }}" class="mt-1"
-                                                style="width: 70px;height:70px;border-radius:15%">
+                                            <img src="{{ $firstImageUrl }}"
+                                                onerror="this.onerror=null;this.src='{{ asset('public/frontend/astrowaycdn/dashaspeaks/web/content/images/user-img-new.png') }}';"
+                                                class="mt-1"
+                                                style="width: 70px;height:70px;border-radius:15%;object-fit:cover;">
                                             <p style="margin-bottom: 0;font-size:14px" class="gift-name text-wrap">
                                                 {{ \Illuminate\Support\Str::limit($puja->puja_title, 58, '...') }}</p>
                                         </a>
                                     </div>
-                                @endforeach
+                                @empty
+                                    <div class="w-100 text-center py-5 text-muted">
+                                        No pujas available to recommend.
+                                    </div>
+                                @endforelse
                             </div>
                         </div>
                     </div>
@@ -743,9 +793,11 @@
 
             toastr.info('Recommending product...');
 
-            navigator.clipboard.writeText(referralLink).then(function() {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(referralLink).catch(function() {});
+            }
 
-                $.ajax({
+            $.ajax({
                     url: "{{ route('api.addProductRecommend') }}", // Adjust the URL as necessary
                     method: 'POST',
                     data: {
@@ -768,15 +820,6 @@
                         $('body').removeClass('modal-open');
                     }
                 });
-
-            }, function(err) {
-                // Error occurred in copying
-                console.error("Failed to copy the referral link: ", err);
-                // Close modal even if copy failed
-                $('#gift_popup').modal('hide');
-                $('.modal-backdrop').remove();
-                $('body').removeClass('modal-open');
-            });
         }
 
 
@@ -787,9 +830,11 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
 
             toastr.info('Recommending puja...');
 
-            navigator.clipboard.writeText(referralLink).then(function() {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(referralLink).catch(function() {});
+            }
 
-                $.ajax({
+            $.ajax({
                     url: "{{ route('api.addPujaRecommend') }}", // Adjust the URL as necessary
                     method: 'POST',
                     data: {
@@ -812,15 +857,6 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                         $('body').removeClass('modal-open');
                     }
                 });
-
-            }, function(err) {
-                // Error occurred in copying
-                console.error("Failed to copy the referral link: ", err);
-                // Close modal even if copy failed
-                $('#puja_popup').modal('hide');
-                $('.modal-backdrop').remove();
-                $('body').removeClass('modal-open');
-            });
         }
 
 
@@ -983,7 +1019,7 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
             // Generate a unique ID for the message
             const messageId = chatRef.doc().id;
 
-            chatRef.doc(messageId).set({
+            return chatRef.doc(messageId).set({
                     id: null,
                     createdAt: timestamp,
                     invitationAcceptDecline: null,
@@ -1053,42 +1089,92 @@ function copyPujaReferralLink(pujaId, userId, astrologerId, referralLink) {
                 }
                 // --------------------end-defaulter-message-store----------------------------------------------
 
+                const sendBtn = $('#sendButton');
+                if (sendBtn.data('uploading')) {
+                    return;
+                }
+
                 const messageInput = $(this).closest('.input-group').find('.form-control');
-                // console.log('Input field value:', messageInput.val());
-
                 const message = messageInput.val().trim();
-                // console.log('Trimmed message:', message);
-
                 const fileInput = $(this).closest('.input-group').find('#fileInput_chat')[0];
-                console.log(fileInput);
                 const file = fileInput.files[0]; // Get the selected file
 
-                console.log(file);
-
-                if (message !== '' || file) { // Check if message or file is not empty
-                    console.log('Message or file is not empty');
-
-                    // Check if file is present, if so, upload it to Firebase Storage
+                if (message !== '' || file) {
                     if (file) {
+                        // Clear inputs immediately so repeated clicks cannot duplicate the upload
+                        messageInput.val('');
+                        fileInput.value = '';
+                        sendBtn.data('uploading', true).prop('disabled', true)
+                            .html('<span class="spinner-border spinner-border-sm mr-1"></span>Sending...');
+
+                        const pendingId = 'pending-upload-' + Date.now();
+                        const isImageFile = file.type && file.type.startsWith('image/');
+                        const previewUrl = isImageFile ? URL.createObjectURL(file) : null;
+                        const chatMessagesContainer = document.querySelector('.chat-messages');
+                        const pendingEl = document.createElement('div');
+                        pendingEl.id = pendingId;
+                        pendingEl.className = 'chat-message chat-message-right';
+                        pendingEl.innerHTML = `
+                            <div class="message-user-right-img mt-3">
+                                <strong>You</strong>
+                                <small>Sending...</small>
+                            </div>
+                            <div class="message-user-right-text">
+                                ${isImageFile
+                                    ? `<div class="chat-upload-preview">
+                                            <img src="${previewUrl}" alt="Uploading">
+                                            <div class="chat-upload-overlay">
+                                                <div class="chat-upload-spinner"></div>
+                                                <span class="upload-pct">0%</span>
+                                            </div>
+                                       </div>`
+                                    : `<div class="d-flex align-items-center" style="gap:8px;">
+                                            <span class="spinner-border spinner-border-sm"></span>
+                                            <span>Uploading ${file.name} (<span class="upload-pct">0%</span>)</span>
+                                       </div>`}
+                            </div>`;
+                        chatMessagesContainer.appendChild(pendingEl);
+                        scrollToBottom();
+
                         const storageRef = firebase.storage().ref();
-                        const fileName = `${astrologerId}_${userId}/${file.name}`;
+                        const fileName = `${astrologerId}_${userId}/${Date.now()}_${file.name}`;
                         const fileRef = storageRef.child(fileName);
-                        console.log(fileRef);
+                        const uploadTask = fileRef.put(file);
 
-                        fileRef.put(file).then((snapshot) => {
-                            console.log('File uploaded successfully');
-                            snapshot.ref.getDownloadURL().then((downloadURL) => {
-                                // console.log('File download URL:', downloadURL);
-                                // Send the message as null when a file is attached
-                                sendMessage(astrologerId, userId, null, false,
-                                    downloadURL); // Pass download URL to sendMessage
-                                messageInput.val('');
-                                fileInput.value = ''; // Clear file input after sending
-                            });
-                        }).catch((error) => {
-                            console.error('Error uploading file:', error);
-                        });
-
+                        uploadTask.on(
+                            'state_changed',
+                            (snapshot) => {
+                                const pct = snapshot.totalBytes > 0
+                                    ? Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)
+                                    : 0;
+                                const pctEl = pendingEl.querySelector('.upload-pct');
+                                if (pctEl) pctEl.textContent = pct + '%';
+                            },
+                            (error) => {
+                                console.error('Error uploading file:', error);
+                                if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                pendingEl.remove();
+                                sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                toastr.error('File upload failed. Please try again.');
+                            },
+                            () => {
+                                uploadTask.snapshot.ref.getDownloadURL().then((downloadURL) => {
+                                    Promise.resolve(sendMessage(astrologerId, userId, null, false, downloadURL))
+                                        .finally(() => {
+                                            if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                            pendingEl.remove();
+                                            sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                            scrollToBottom();
+                                        });
+                                }).catch((error) => {
+                                    console.error('Error getting download URL:', error);
+                                    if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                    pendingEl.remove();
+                                    sendBtn.data('uploading', false).prop('disabled', false).text('Send');
+                                    toastr.error('Failed to send attachment.');
+                                });
+                            }
+                        );
                     } else {
                         // If no file, simply send the message
                         sendMessage(astrologerId, userId, message, false,
