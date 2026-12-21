@@ -142,7 +142,7 @@ class AstrologyApiService
             $chartId = $this->mapChartId($div);
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
-        $pool = $this->runChunkedPool($specs, 6);
+        $pool = $this->runChunkedPool($specs, 5);
         $charts = [];
         foreach ($divs as $div) {
             $charts[$div] = $this->extractSvg($this->poolBody($pool, "chart_{$div}"), (string) $div);
@@ -312,7 +312,7 @@ class AstrologyApiService
             $specs["chart_{$div}"] = ["horo_chart_image/{$chartId}", $payload, $lang];
         }
 
-        $pool = $this->runChunkedPool($specs, 6);
+        $pool = $this->runChunkedPool($specs, 5);
 
         $rawPlanets = $this->poolJson($pool, 'planets');
         $rawPanchang = $this->poolJson($pool, 'panchang');
@@ -349,29 +349,23 @@ class AstrologyApiService
         );
 
         $planetReports = [];
-        $personal = [];
-        for ($h = 1; $h <= 12; $h++) {
-            $occupants = [];
-            foreach ($indexedPlanets as $name => $pData) {
-                if ($name !== 'Ascendant' && (int) ($pData['house'] ?? 0) === $h) {
-                    $occupants[] = "{$name} ({$pData['sign']})";
-                }
-            }
-            $personal[] = [
-                'personalised_prediction' => !empty($occupants)
-                    ? "Planets in House {$h}: " . implode(', ', $occupants) . '.'
-                    : "House {$h} has no planetary placement.",
-            ];
-        }
-
+        $houseReportsByPlanet = [];
+        $rashiReportsByPlanet = [];
         foreach ($planetNames as $pName) {
             $hData = $this->poolJson($pool, "house_{$pName}");
             $rData = $this->poolJson($pool, "rashi_{$pName}");
+            $houseReportsByPlanet[$pName] = $hData;
+            $rashiReportsByPlanet[$pName] = $rData;
             $planetReports[$pName] = $this->formatPlanetReport($pName, $indexedPlanets, $hData, $rData);
-            if (!empty($hData['house_report'])) {
-                $personal[0]['personalised_prediction'] = trim($personal[0]['personalised_prediction']);
-            }
         }
+
+        $personal = $this->buildHousePredictions(
+            $indexedPlanets,
+            $rawAstro,
+            $this->poolJson($pool, 'asc'),
+            $houseReportsByPlanet,
+            $rashiReportsByPlanet
+        );
 
         $kpBundle = $this->formatKpBundle(
             $this->poolJson($pool, 'kp_planets'),
@@ -956,6 +950,138 @@ class AstrologyApiService
         ];
     }
 
+    /**
+     * Build dynamic, chart-specific 12-house predictions using AstrologyAPI
+     * ascendant, house, and rashi reports plus exact house-sign lordships.
+     */
+    private function buildHousePredictions(
+        array $indexedPlanets,
+        array $rawAstro,
+        array $ascReport,
+        array $houseReportsByPlanet,
+        array $rashiReportsByPlanet
+    ): array {
+        $houseFocusMap = [
+            1 => 'Self, Personality, Vitality & Life Direction',
+            2 => 'Wealth, Family, Speech & Accumulated Resources',
+            3 => 'Courage, Siblings, Communication & Short Journeys',
+            4 => 'Home, Mother, Emotional Peace & Property',
+            5 => 'Intelligence, Creativity, Children & Romance',
+            6 => 'Health, Daily Work, Service & Overcoming Obstacles',
+            7 => 'Marriage, Partnerships, Spouse & Public Dealings',
+            8 => 'Transformation, Longevity, Research & Shared Assets',
+            9 => 'Fortune, Dharma, Higher Learning & Long Travels',
+            10 => 'Career, Karma, Authority & Public Reputation',
+            11 => 'Gains, Fulfillment of Desires, Network & Income',
+            12 => 'Expenses, Spirituality, Solitude & Foreign Connections',
+        ];
+
+        $zodiacNames = array_keys(self::SIGN_LORDS);
+        $ascSign = (string) ($indexedPlanets['Ascendant']['sign'] ?? ($rawAstro['ascendant'] ?? ''));
+        $ascIdx = array_search(strtolower(trim($ascSign)), self::SIGN_ORDER, true);
+
+        $cleanReport = static function (?array $payload, string $key): string {
+            if (empty($payload[$key])) {
+                return '';
+            }
+            $text = trim(strip_tags((string) $payload[$key]));
+            if ($text === '' || strcasecmp($text, 'Not available') === 0) {
+                return '';
+            }
+            return $text;
+        };
+
+        $vedicPlanets = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Saturn', 'Jupiter', 'Rahu', 'Ketu'];
+
+        $personal = [];
+        for ($h = 1; $h <= 12; $h++) {
+            $paragraphs = [];
+            $houseSign = ($ascIdx !== false) ? ($zodiacNames[($ascIdx + $h - 1) % 12] ?? null) : null;
+            $houseLord = $houseSign ? (self::SIGN_LORDS[$houseSign] ?? null) : null;
+            $focus = $houseFocusMap[$h] ?? "House {$h}";
+
+            $occupants = [];
+            foreach ($vedicPlanets as $name) {
+                $pData = $indexedPlanets[$name] ?? null;
+                if ($pData && (int) ($pData['house'] ?? 0) === $h) {
+                    $occupants[$name] = $pData;
+                }
+            }
+
+            if ($houseSign && $houseLord) {
+                $lordData = $indexedPlanets[$houseLord] ?? [];
+                $lordHouse = $lordData['house'] ?? null;
+                $lordSign = $lordData['sign'] ?? null;
+                $lordPlacement = ($lordHouse && $lordSign)
+                    ? "{$houseLord} is placed in House {$lordHouse} ({$lordSign})"
+                    : "ruled by {$houseLord}";
+
+                $occupantNames = !empty($occupants)
+                    ? implode(', ', array_keys($occupants))
+                    : 'No occupying planets';
+
+                $paragraphs[] = "House {$h} ({$houseSign} | Focus: {$focus}) — Lord {$lordPlacement}. Occupants: {$occupantNames}.";
+            }
+
+            if ($h === 1) {
+                $ascText = trim(strip_tags((string) ($ascReport['asc_report']['report'] ?? '')));
+                if ($ascText !== '' && strcasecmp($ascText, 'Not available') !== 0) {
+                    $paragraphs[] = $ascText;
+                }
+            }
+
+            $hasDetailedPlanetReport = false;
+            if (!empty($occupants)) {
+                foreach ($occupants as $pName => $pData) {
+                    $hText = $cleanReport($houseReportsByPlanet[$pName] ?? [], 'house_report');
+                    $rText = $cleanReport($rashiReportsByPlanet[$pName] ?? [], 'rashi_report');
+
+                    if ($hText !== '') {
+                        $paragraphs[] = "{$pName} in House {$h}: {$hText}";
+                        $hasDetailedPlanetReport = true;
+                    } elseif ($rText !== '') {
+                        $paragraphs[] = "{$pName} in {$pData['sign']} (House {$h}): {$rText}";
+                        $hasDetailedPlanetReport = true;
+                    } else {
+                        $nak = $pData['nakshatra'] ?? 'N/A';
+                        $awastha = $pData['planet_awastha'] ?? 'Normal';
+                        $paragraphs[] = "{$pName} is positioned in House {$h} in {$pData['sign']} (Nakshatra: {$nak}, Awastha: {$awastha}).";
+                    }
+                }
+            }
+
+            if (!$hasDetailedPlanetReport && $houseLord && isset($indexedPlanets[$houseLord])) {
+                $lordData = $indexedPlanets[$houseLord];
+                $lordHouse = $lordData['house'] ?? null;
+                $lordSign = $lordData['sign'] ?? null;
+                $lordAwastha = $lordData['planet_awastha'] ?? 'Normal';
+                $lordNak = $lordData['nakshatra'] ?? 'N/A';
+
+                $paragraphs[] = empty($occupants)
+                    ? "Because no planet sits directly in House {$h}, its results are channeled through its lord {$houseLord} in House {$lordHouse} ({$lordSign}, Nakshatra {$lordNak}, Awastha: {$lordAwastha}), connecting {$focus} with House {$lordHouse} matters."
+                    : "The House {$h} lord {$houseLord} sits in House {$lordHouse} ({$lordSign}, Nakshatra {$lordNak}, Awastha: {$lordAwastha}), shaping the expression of {$focus} through House {$lordHouse}.";
+
+                $lordHouseText = $cleanReport($houseReportsByPlanet[$houseLord] ?? [], 'house_report');
+                $lordRashiText = $cleanReport($rashiReportsByPlanet[$houseLord] ?? [], 'rashi_report');
+                if ($lordHouseText !== '') {
+                    $paragraphs[] = "{$houseLord} (Lord of House {$h}) in House {$lordHouse}: {$lordHouseText}";
+                } elseif ($lordRashiText !== '') {
+                    $paragraphs[] = "{$houseLord} (Lord of House {$h}) in {$lordSign}: {$lordRashiText}";
+                }
+            }
+
+            if (empty($paragraphs)) {
+                $paragraphs[] = "House {$h} governs {$focus} in your birth chart.";
+            }
+
+            $personal[] = [
+                'personalised_prediction' => implode("\n\n", $paragraphs),
+            ];
+        }
+
+        return $personal;
+    }
+
     private function formatKpBundle(array $kpPlanets, array $kpCusps, array $kpHouseSig, array $kpPlanetSig): array
     {
         $mapKpRow = function (array $row): array {
@@ -1155,15 +1281,23 @@ class AstrologyApiService
     /**
      * Execute keyed endpoint specs in rate-limit-safe chunks with parallel 429 & transient connect retry.
      */
-    private function runChunkedPool(array $specs, int $chunkSize = 12): array
+    private function runChunkedPool(array $specs, int $chunkSize = 5): array
     {
         $results = [];
         $keys = array_keys($specs);
         $retryKeys = [];
 
+        $needsRetry = static function ($resp): bool {
+            if (!($resp instanceof Response)) {
+                return true;
+            }
+            $status = $resp->status();
+            return $status === 429 || $status >= 500;
+        };
+
         foreach (array_chunk($keys, $chunkSize) as $chunkIdx => $chunkKeys) {
             if ($chunkIdx > 0) {
-                usleep(80000);
+                usleep(250000);
             }
 
             $pool = Http::pool(function (Pool $p) use ($chunkKeys, $specs) {
@@ -1177,7 +1311,7 @@ class AstrologyApiService
 
             foreach ($chunkKeys as $key) {
                 $resp = $pool[$key] ?? null;
-                if (!($resp instanceof Response) || $resp->status() === 429) {
+                if ($needsRetry($resp)) {
                     $retryKeys[] = $key;
                 } else {
                     $results[$key] = $resp;
@@ -1186,14 +1320,14 @@ class AstrologyApiService
         }
 
         $attempt = 0;
-        while (!empty($retryKeys) && $attempt < 2) {
+        while (!empty($retryKeys) && $attempt < 3) {
             $attempt++;
-            usleep(900000 * $attempt);
+            usleep(1200000 * $attempt);
             $nextRetry = [];
 
-            foreach (array_chunk($retryKeys, 6) as $rIdx => $rChunk) {
+            foreach (array_chunk($retryKeys, 4) as $rIdx => $rChunk) {
                 if ($rIdx > 0) {
-                    usleep(300000);
+                    usleep(400000);
                 }
                 $retryPool = Http::pool(function (Pool $p) use ($rChunk, $specs) {
                     $reqs = [];
@@ -1205,11 +1339,9 @@ class AstrologyApiService
                 });
                 foreach ($rChunk as $key) {
                     $resp = $retryPool[$key] ?? null;
-                    if (!($resp instanceof Response) || $resp->status() === 429) {
+                    $results[$key] = $resp;
+                    if ($needsRetry($resp)) {
                         $nextRetry[] = $key;
-                        $results[$key] = $resp;
-                    } else {
-                        $results[$key] = $resp;
                     }
                 }
             }

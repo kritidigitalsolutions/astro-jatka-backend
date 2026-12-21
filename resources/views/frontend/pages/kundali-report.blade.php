@@ -727,7 +727,7 @@
                                         class="panel-collapse collapse {{ $index === 0 ? 'show' : '' }}"
                                         data-parent="#accordion">
                                         <div class="panel-body px-0 px-md-3 py-4 border-top">
-                                            <p>{{ $prediction['personalised_prediction'] }}</p>
+                                            <p class="mb-0">{!! nl2br(e($prediction['personalised_prediction'])) !!}</p>
                                         </div>
                                     </div>
                                 </div>

@@ -307,8 +307,12 @@ class KundaliController extends Controller
         $firstPlanet = is_array($cachedReport['planetReport'] ?? null) ? reset($cachedReport['planetReport']) : null;
         $hasValidPlanetKeys = isset($firstPlanet['response'][0]['verbal_location'])
             && isset($cachedReport['antarDasha']['response']['antardasha_order']);
+        $firstHousePred = (string) ($cachedReport['personal']['response'][0]['personalised_prediction'] ?? '');
         $hasAvakhadaAndKp = !empty($cachedReport['planet']['response']['avakhada'])
-            && !empty($cachedReport['kpPlanets']['response']);
+            && !empty($cachedReport['kpPlanets']['response'])
+            && $firstHousePred !== ''
+            && !str_starts_with($firstHousePred, 'Planets in House 1:')
+            && !str_starts_with($firstHousePred, 'House 1 has no');
 
         if ($cachedReport && ($cachedReport['status'] ?? null) == 200 && $hasValidPlanetKeys && (!\App\Services\AstrologyApiService::isActive() || $hasAvakhadaAndKp)) {
             $KundaliReport = $cachedReport;

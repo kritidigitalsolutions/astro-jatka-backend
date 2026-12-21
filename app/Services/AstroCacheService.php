@@ -151,7 +151,16 @@ class AstroCacheService
                 return false;
             }
             $sunFirst = $data['planetReport']['Sun']['response'][0] ?? [];
-            if (!is_int($sunFirst['planet_location'] ?? null) || !isset($sunFirst['planet_strength'])) {
+            if ((int) ($sunFirst['planet_location'] ?? 0) < 1 || !isset($sunFirst['planet_strength'])) {
+                return false;
+            }
+            $firstHousePred = (string) ($data['personal']['response'][0]['personalised_prediction'] ?? '');
+            if (
+                $firstHousePred === ''
+                || !str_contains($firstHousePred, 'House 1 (')
+                || str_starts_with($firstHousePred, 'Planets in House 1:')
+                || str_starts_with($firstHousePred, 'House 1 has no')
+            ) {
                 return false;
             }
         }
